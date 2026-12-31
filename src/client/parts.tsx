@@ -1,0 +1,153 @@
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { POINTS, type Room } from "../shared/types";
+
+const PATHS = {
+  plus: "M12 5v14M5 12h14",
+  close: "M6 6l12 12M18 6L6 18",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
+  chat: "M5 5h14v10H11l-4 4v-4H5z",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4M15.5 9.5h.01",
+  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5",
+  moon: "M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z",
+  arrow: "M7 17L17 7M9 7h8v8",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+} as const;
+
+export const Icon = ({ name, size = 18 }: { name: keyof typeof PATHS; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
+);
+
+/** Six rising ticks, filled up to the card's effort. */
+export function Effort({ points }: { points: number }) {
+  const level = POINTS.findIndex((p) => p === points);
+  return (
+    <span className="effort" title={`Effort: ${points} ${points === 1 ? "point" : "points"}`}>
+      <svg width="23" height="12" viewBox="0 0 23 12" aria-hidden="true">
+        {POINTS.map((p, i) => (
+          <rect key={p} x={i * 4} y={10 - (i + 1) * 1.6} width="2.6" height={2 + (i + 1) * 1.6} rx="1" opacity={i <= level ? 1 : 0.22} />
+        ))}
+      </svg>
+      <b>{points}</b>
+    </span>
+  );
+}
+
+/** A row of options with a highlight that slides between them. */
+export function Segmented<T extends string | number>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly { value: T; label: ReactNode }[]; onChange: (value: T) => void;
+}) {
+  const id = useId();
+  const group = useRef<HTMLDivElement>(null);
+  const step = (e: React.KeyboardEvent) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const at = (options.findIndex((o) => o.value === value) + by + options.length) % options.length;
+    onChange(options[at]!.value);
+    group.current?.querySelectorAll("button")[at]?.focus();
+  };
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label} ref={group} onKeyDown={step}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} tabIndex={o.value === value ? 0 : -1}
+          onClick={() => o.value !== value && onChange(o.value)}>
+          {o.value === value && <motion.span layoutId={id} className="segmented-on" />}
+          <span>{o.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function RoomPicker({ rooms, value, onChange, onAdd }: {
+  rooms: Room[]; value: string; onChange: (id: string) => void; onAdd?: (name: string) => Promise<string | null>;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const submit = async () => {
+    if (!name.trim()) return setAdding(false);
+    const id = await onAdd!(name.trim());
+    if (!id) return;
+    onChange(id);
+    setName("");
+    setAdding(false);
+  };
+  return (
+    <div className="room-picker" role="group" aria-label="Room">
+      {rooms.map((r) => (
+        <button key={r.id} type="button" className="chip" aria-pressed={r.id === value} data-paint={r.paint} onClick={() => onChange(r.id)}>
+          <i className="swatch" />{r.name}
+        </button>
+      ))}
+      {onAdd && (adding ? (
+        <input className="chip-input" autoFocus value={name} maxLength={40} placeholder="Room name" aria-label="New room name"
+          onChange={(e) => setName(e.target.value)} onBlur={submit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+            if (e.key === "Escape") { e.stopPropagation(); setName(""); setAdding(false); }
+          }} />
+      ) : (
+        <button type="button" className="chip chip-add" onClick={() => setAdding(true)}><Icon name="plus" size={14} />Add room</button>
+      ))}
+    </div>
+  );
+}
+
+export function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { inputRef?: React.Ref<HTMLTextAreaElement> }) {
+  const { inputRef, ...rest } = props;
+  const own = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = own.current!;
+    el.style.height = "0";
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [props.value]);
+  return (
+    <textarea rows={1} {...rest} ref={(el) => {
+      own.current = el;
+      if (typeof inputRef === "function") inputRef(el);
+      else if (inputRef) inputRef.current = el;
+    }} />
+  );
+}
+
+/** Edits in place: saves on blur, restores on Escape. */
+export function Editable({ value, onSave, required, singleLine, ...rest }: {
+  value: string; onSave: (value: string) => void; required?: boolean; singleLine?: boolean;
+} & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange">) {
+  const [draft, setDraft] = useState(value);
+  const cancelled = useRef(false);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setDraft(value); }, [value]);
+  return (
+    <GrowingText {...rest} value={draft}
+      onChange={(e) => setDraft(singleLine ? e.target.value.replace(/\n/g, " ") : e.target.value)}
+      onFocus={() => { focused.current = true; }}
+      onBlur={() => {
+        focused.current = false;
+        const next = draft.trim();
+        if (cancelled.current || (required && !next)) setDraft(value);
+        else if (next !== value) onSave(next);
+        cancelled.current = false;
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.stopPropagation(); cancelled.current = true; e.currentTarget.blur(); }
+        if (e.key === "Enter" && (singleLine || e.metaKey || e.ctrlKey)) { e.preventDefault(); e.currentTarget.blur(); }
+      }} />
+  );
+}
+
+export function Toasts({ items }: { items: { id: number; text: string }[] }) {
+  return (
+    <div className="toasts" role="status">
+      <AnimatePresence>
+        {items.map((t) => (
+          <motion.div key={t.id} layout className="toast" initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}>{t.text}</motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+}

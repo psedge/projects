@@ -1,0 +1,40 @@
+{
+  "name": "projects",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A kanban board for projects around the house. Cloudflare Workers + R2, free plan.",
+  "scripts": {
+    "dev": "npm run build:client && wrangler dev",
+    "dev:client": "vite",
+    "build:client": "vite build",
+    "build:worker": "wrangler deploy --dry-run --outdir dist/worker",
+    "build": "npm run build:client && npm run build:worker",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
+    "test": "vitest run",
+    "test:e2e": "npm run build:client && playwright test",
+    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "allow-my-ip": "./scripts/allow-my-ip.sh",
+    "deploy": "npm run build && ./scripts/allow-my-ip.sh && terraform -chdir=terraform init -input=false && terraform -chdir=terraform apply"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
+    "@fontsource-variable/instrument-sans": "^6.0.1",
+    "motion": "^15.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261229.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

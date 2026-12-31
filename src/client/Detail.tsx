@@ -1,0 +1,262 @@
+import { AnimatePresence, motion } from "motion/react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  findUrls, LIMITS, POINTS, STATUSES, STATUS_LABEL,
+  type Board, type Card, type Comment, type Entry, type Image, type LinkPreview, type Status, type Thread,
+} from "../shared/types";
+import { api, type CardPatch } from "./api";
+import { Editable, GrowingText, Icon, RoomPicker, Segmented } from "./parts";
+import { ago, fullDate, mediaUrl, prepareImage, useStored, type Draft } from "./util";
+
+type Change = <T extends { board: Board }>(optimistic: null, request: () => Promise<T>) => Promise<T | null>;
+
+/** Turns links in plain text into anchors. React escapes everything else. */
+function Linked({ text }: { text: string }) {
+  const urls = findUrls(text);
+  if (!urls.length) return <>{text}</>;
+  const pattern = new RegExp(`(${urls.toSorted((a, b) => b.length - a.length).map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
+  return <>{text.split(pattern).map((part, i) => i % 2
+    ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part.replace(/^https?:\/\/(www\.)?/, "")}</a>
+    : <Fragment key={i}>{part}</Fragment>)}</>;
+}
+
+const Preview = ({ link }: { link: LinkPreview }) => (
+  <a className="preview" href={link.url} target="_blank" rel="noreferrer noopener" data-bare={!link.captured || undefined}>
+    {link.image && <img src={mediaUrl(link.image)} alt="" loading="lazy" />}
+    <span className="preview-text">
+      <span className="preview-site">{link.site}<Icon name="arrow" size={13} /></span>
+      <strong>{link.title || link.url.replace(/^https?:\/\/(www\.)?/, "")}</strong>
+      {link.price && <span className="preview-price">{link.price}</span>}
+      {link.description && <span className="preview-description">{link.description}</span>}
+      <span className="preview-when" title={fullDate(link.capturedAt)}>
+        {link.captured ? `As it was on ${new Date(link.capturedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : "This site doesn't allow previews"}
+      </span>
+    </span>
+  </a>
+);
+
+function CommentView({ comment, onZoom, onDelete }: { comment: Comment; onZoom: (image: Image) => void; onDelete: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <div className="comment">
+      <div className="comment-head">
+        <strong>{comment.author}</strong>
+        <time dateTime={comment.at} title={fullDate(comment.at)}>{ago(comment.at)}</time>
+        <button className={sure ? "text-button danger" : "text-button quiet"} onBlur={() => setSure(false)} onClick={() => (sure ? onDelete() : setSure(true))}>
+          {sure ? "Delete for good" : "Delete"}
+        </button>
+      </div>
+      {comment.body && <p className="comment-body"><Linked text={comment.body} /></p>}
+      {comment.images.length > 0 && (
+        <div className="mockups" data-count={Math.min(comment.images.length, 3)}>
+          {comment.images.map((image) => (
+            <button key={image.key} onClick={() => onZoom(image)} aria-label="View mock-up full size">
+              <motion.img layoutId={image.key} src={mediaUrl(image)} width={image.width} height={image.height} alt="Mock-up" />
+            </button>
+          ))}
+        </div>
+      )}
+      {comment.links.map((link) => <Preview key={link.url} link={link} />)}
+    </div>
+  );
+}
+
+function Composer({ cardId, change, onPosted, onError }: {
+  cardId: string; change: Change; onPosted: (thread: Thread) => void; onError: (message: string) => void;
+}) {
+  const [author, setAuthor] = useStored("projects:name", "");
+  const [text, setText] = useState("");
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const urls = findUrls(text).slice(0, LIMITS.linksPerComment);
+
+  const held = useRef(drafts);
+  held.current = drafts;
+  useEffect(() => () => held.current.forEach((d) => URL.revokeObjectURL(d.url)), []);
+
+  const attach = async (files: Iterable<File>) => {
+    for (const file of [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name))) {
+      try {
+        const draft = await prepareImage(file);
+        if (draft.blob.size > LIMITS.imageBytes) throw new Error(`${file.name} is over 8 MB.`);
+        setDrafts((d) => (d.length < LIMITS.imagesPerComment ? [...d, draft] : d));
+      } catch (error) {
+        onError((error as Error).message);
+      }
+    }
+  };
+
+  const post = async () => {
+    if (busy || (!text.trim() && !drafts.length)) return;
+    setBusy(true);
+    const result = await change(null, async () => {
+      const images = await Promise.all(drafts.map(async (d) => ({ ...(await api.upload(cardId, d.blob)), width: d.width, height: d.height })));
+      return api.comment(cardId, { author, body: text.trim(), images });
+    });
+    setBusy(false);
+    if (!result) return;
+    onPosted(result.thread);
+    drafts.forEach((d) => URL.revokeObjectURL(d.url));
+    setDrafts([]);
+    setText("");
+  };
+
+  return (
+    <form className="composer" data-over={over || undefined} aria-busy={busy}
+      onSubmit={(e) => { e.preventDefault(); void post(); }}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); void attach(e.dataTransfer.files); }}>
+      <GrowingText value={text} maxLength={LIMITS.body} disabled={busy} aria-label="Comment"
+        placeholder="Add a note, paste a link, or drop in a mock-up"
+        onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void post(); } }} />
+      <AnimatePresence initial={false}>
+        {drafts.length > 0 && (
+          <motion.div className="drafts" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+            <AnimatePresence mode="popLayout">
+              {drafts.map((d) => (
+                <motion.div key={d.id} layout className="draft" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }}>
+                  <img src={d.url} alt="Ready to post" />
+                  {!busy && <button type="button" aria-label="Remove image" onClick={() => { setDrafts((all) => all.filter((x) => x.id !== d.id)); URL.revokeObjectURL(d.url); }}><Icon name="close" size={13} /></button>}
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </motion.div>
+        )}
+        {busy && urls.length > 0 && (
+          <motion.div key="capturing" className="capturing" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+            <span>Capturing {urls.map((u) => new URL(u).hostname.replace(/^www\./, "")).join(", ")}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="composer-foot">
+        <input ref={picker} type="file" accept="image/*,.heic,.heif" multiple hidden data-testid="image-input"
+          onChange={(e) => { void attach([...e.target.files!]); e.target.value = ""; }} />
+        <button type="button" className="icon-button" aria-label="Attach images" disabled={busy} onClick={() => picker.current!.click()}><Icon name="image" /></button>
+        <input className="author" value={author} maxLength={LIMITS.author} placeholder="Your name" aria-label="Your name" onChange={(e) => setAuthor(e.target.value)} />
+        <button className="button primary" type="submit" disabled={busy || (!text.trim() && !drafts.length)}>{busy ? "Posting…" : "Post"}</button>
+      </div>
+    </form>
+  );
+}
+
+function Lightbox({ image, onClose }: { image: Image; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    close.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+      if (e.key === "Tab") e.preventDefault();
+    };
+    addEventListener("keydown", key, true);
+    return () => { removeEventListener("keydown", key, true); back?.focus(); };
+  }, [onClose]);
+  return (
+    <motion.div className="lightbox" role="dialog" aria-modal="true" aria-label="Mock-up" onClick={onClose}
+      initial={{ backgroundColor: "rgba(12,16,15,0)" }} animate={{ backgroundColor: "rgba(12,16,15,.88)" }} exit={{ backgroundColor: "rgba(12,16,15,0)" }}>
+      <motion.img layoutId={image.key} src={mediaUrl(image)} width={image.width} height={image.height} alt="Mock-up, full size" />
+      <button ref={close} className="icon-button" aria-label="Close"><Icon name="close" /></button>
+    </motion.div>
+  );
+}
+
+export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRoom, onClose, onError }: {
+  card: Card; board: Board; change: Change; onPatch: (patch: CardPatch) => void; onMove: (status: Status) => void;
+  onDelete: () => void; onAddRoom: (name: string) => Promise<string | null>; onClose: () => void; onError: (message: string) => void;
+}) {
+  const [thread, setThread] = useState<Thread | null>(null);
+  const [zoomed, setZoomed] = useState<Image | null>(null);
+  const [sure, setSure] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const room = board.rooms.find((r) => r.id === card.roomId)!;
+
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      // Queued behind any pending move, so its history entry is included.
+      api.thread(card.id).then((t) => current && setThread(t)).catch((e: Error) => current && onError(e.message));
+    }, thread ? 350 : 0);
+    return () => { current = false; clearTimeout(timer); };
+  }, [card.id, card.comments, card.statusAt]);
+
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    panel.current?.focus();
+    return () => back?.focus({ preventScroll: true });
+  }, []);
+
+  const trap = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") return onClose();
+    if (e.key !== "Tab" || zoomed) return;
+    const stops = [...panel.current!.querySelectorAll<HTMLElement>("a[href],button:not(:disabled),textarea:not(:disabled),input:not([hidden]):not(:disabled)")].filter((el) => el.tabIndex >= 0);
+    const [first, last] = [stops[0], stops.at(-1)];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { e.preventDefault(); last?.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+  };
+
+  const remove = async (comment: Comment) => {
+    const result = await change(null, () => api.deleteComment(card.id, comment.id));
+    if (result) setThread(result.thread);
+  };
+
+  const entry = (e: Entry) => e.kind === "move" ? (
+    <p className="moved"><span>{STATUS_LABEL[e.from]}</span> to <strong>{STATUS_LABEL[e.to]}</strong> <time dateTime={e.at} title={fullDate(e.at)}>{ago(e.at)}</time></p>
+  ) : <CommentView comment={e} onZoom={setZoomed} onDelete={() => void remove(e)} />;
+
+  return (
+    <>
+      <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />
+      <motion.div className="detail" role="dialog" aria-modal="true" aria-label={card.title} tabIndex={-1} ref={panel} onKeyDown={trap}
+        initial={{ x: "102%" }} animate={{ x: 0 }} exit={{ x: "102%" }} transition={{ type: "spring", stiffness: 380, damping: 38 }}>
+        <header className="detail-paint" data-paint={room.paint}>
+          <span className="detail-key">HOME-{card.id}</span>
+          <button className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+          <Editable className="detail-title" aria-label="Title" value={card.title} required singleLine maxLength={LIMITS.title} onSave={(title) => onPatch({ title })} />
+        </header>
+
+        <div className="detail-body">
+          <div className="field wide">
+            <Segmented label="Status" value={card.status} options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} onChange={onMove} />
+          </div>
+          <AnimatePresence initial={false}>
+            {card.status === "blocked" && (
+              <motion.div className="reason" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+                <Editable aria-label="What is it waiting on?" placeholder="What is it waiting on?" value={card.blockedReason} singleLine maxLength={LIMITS.reason} onSave={(blockedReason) => onPatch({ blockedReason })} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <div className="field"><h3>Room</h3><RoomPicker rooms={board.rooms} value={card.roomId} onChange={(roomId) => onPatch({ roomId })} onAdd={onAddRoom} /></div>
+          <div className="field"><h3>Effort</h3><Segmented label="Effort" value={card.points} options={POINTS.map((p) => ({ value: p as number, label: p }))} onChange={(points) => onPatch({ points })} /></div>
+          <Editable className="description" aria-label="Description" placeholder="Measurements, materials, who to call" value={card.description} maxLength={LIMITS.description} onSave={(description) => onPatch({ description })} />
+
+          <section className="thread" aria-label="Thread">
+            {thread ? (
+              <AnimatePresence initial={false}>
+                {thread.entries.map((e) => (
+                  <motion.div key={e.id} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="entry">{entry(e)}</motion.div>
+                ))}
+              </AnimatePresence>
+            ) : card.comments > 0 && <div className="thread-loading" aria-label="Loading thread" />}
+            <div ref={end} />
+          </section>
+          <Composer cardId={card.id} change={change} onError={onError} onPosted={(t) => {
+            setThread(t);
+            setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 260);
+          }} />
+          <footer className="detail-foot">
+            <span title={fullDate(card.createdAt)}>Added {ago(card.createdAt)}</span>
+            <button className={sure ? "text-button danger" : "text-button"} onBlur={() => setSure(false)} onClick={() => (sure ? onDelete() : setSure(true))}>
+              {sure ? "Delete project and its thread" : "Delete project"}
+            </button>
+          </footer>
+        </div>
+      </motion.div>
+      <AnimatePresence>{zoomed && <Lightbox key="zoom" image={zoomed} onClose={() => setZoomed(null)} />}</AnimatePresence>
+    </>
+  );
+}

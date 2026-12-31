@@ -1,0 +1,116 @@
+export const STATUSES = ["idea", "ready", "doing", "blocked", "done"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const STATUS_LABEL: Record<Status, string> = {
+  idea: "Ideas",
+  ready: "Ready",
+  doing: "In progress",
+  blocked: "Blocked",
+  done: "Done",
+};
+
+export const POINTS = [1, 2, 3, 5, 8, 13] as const;
+
+export const PAINTS = [
+  "ochre", "clay", "rose", "lilac", "denim", "sky", "teal", "fern", "sage", "putty",
+] as const;
+export type Paint = (typeof PAINTS)[number];
+
+export interface Room {
+  id: string;
+  name: string;
+  paint: Paint;
+}
+
+export interface Card {
+  id: string;
+  title: string;
+  description: string;
+  roomId: string;
+  points: number;
+  status: Status;
+  /** Position within its column. Renumbered from 0 on every move. */
+  order: number;
+  blockedReason: string;
+  createdAt: string;
+  /** When the card entered its current column. */
+  statusAt: string;
+  /** Derived from the thread, so the board can render without loading threads. */
+  comments: number;
+  cover: string | null;
+}
+
+export interface Board {
+  nextId: number;
+  rooms: Room[];
+  cards: Card[];
+}
+
+export interface Image {
+  key: string;
+  width: number;
+  height: number;
+}
+
+/** A snapshot taken when the comment was posted. Never re-fetched. */
+export interface LinkPreview {
+  url: string;
+  site: string;
+  title: string;
+  description: string;
+  price: string;
+  image: string | null;
+  capturedAt: string;
+  /** False when the site could not be read, and only the address is known. */
+  captured: boolean;
+}
+
+export interface Comment {
+  kind: "comment";
+  id: string;
+  at: string;
+  author: string;
+  body: string;
+  images: Image[];
+  links: LinkPreview[];
+}
+
+export interface Move {
+  kind: "move";
+  id: string;
+  at: string;
+  from: Status;
+  to: Status;
+}
+
+export type Entry = Comment | Move;
+export interface Thread {
+  entries: Entry[];
+}
+
+export const LIMITS = {
+  title: 160,
+  description: 5000,
+  body: 5000,
+  author: 40,
+  room: 40,
+  reason: 200,
+  imagesPerComment: 8,
+  linksPerComment: 3,
+  imageBytes: 8 * 1024 * 1024,
+} as const;
+
+const URL_RE = /https?:\/\/[^\s<>"']+/gi;
+
+/** Finds http(s) links in text, dropping sentence punctuation that trails them. */
+export function findUrls(text: string): string[] {
+  const out: string[] = [];
+  for (const [raw] of text.matchAll(URL_RE)) {
+    let url = raw.replace(/[.,;:!?]+$/, "");
+    while (url.endsWith(")") && url.split(")").length > url.split("(").length) {
+      url = url.slice(0, -1).replace(/[.,;:!?]+$/, "");
+    }
+    if (URL.canParse(url) && !out.includes(url)) out.push(url);
+  }
+  return out;
+}

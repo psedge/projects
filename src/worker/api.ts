@@ -1,0 +1,254 @@
+import {
+  findUrls, LIMITS, PAINTS, POINTS, STATUSES,
+  type Board, type Card, type Comment, type Image, type Paint, type Status, type Thread,
+} from "../shared/types";
+import type { Env } from "./index";
+import { readLimited, storeImage } from "./media";
+import { capturePreview } from "./preview";
+import {
+  boardEtag, changeBoard, changeThread, deleteCardFiles, HttpError, mediaPrefix, readBoard, readThread,
+} from "./store";
+
+type Input = Record<string, unknown>;
+
+const json = (data: unknown, init?: ResponseInit) => Response.json(data, init);
+
+function text(value: unknown, name: string, max: number, required = false): string {
+  if (value !== undefined && typeof value !== "string") throw new HttpError(400, `${name} must be text.`);
+  const out = (value ?? "").trim();
+  if (required && !out) throw new HttpError(400, `${name} is required.`);
+  if (out.length > max) throw new HttpError(400, `${name} is too long (${max} characters at most).`);
+  return out;
+}
+
+function oneOf<T>(value: unknown, options: readonly T[], name: string): T {
+  if (!options.includes(value as T)) throw new HttpError(400, `${name} is not valid.`);
+  return value as T;
+}
+
+const roomIn = (board: Board, id: unknown) => {
+  if (!board.rooms.some((r) => r.id === id)) throw new HttpError(400, "That room does not exist.");
+  return id as string;
+};
+
+const cardIn = (board: Board, id: string): Card => {
+  const card = board.cards.find((c) => c.id === id);
+  if (!card) throw new HttpError(404, "That project no longer exists.");
+  return card;
+};
+
+async function body(request: Request): Promise<Input> {
+  const bytes = await readLimited(request.body, 64 * 1024);
+  if (!bytes) throw new HttpError(413, "That is too much text.");
+  try {
+    const data: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (data && typeof data === "object" && !Array.isArray(data)) return data as Input;
+  } catch {}
+  throw new HttpError(400, "Expected a JSON object.");
+}
+
+/** Puts a card before another (or last) in a column, then renumbers that column. */
+export function placeCard(board: Board, card: Card, status: Status, beforeId: string | null): void {
+  const column = board.cards
+    .filter((c) => c.status === status && c.id !== card.id)
+    .sort((a, b) => a.order - b.order);
+  const at = beforeId ? column.findIndex((c) => c.id === beforeId) : -1;
+  column.splice(at < 0 ? column.length : at, 0, card);
+  if (card.status !== status) card.statusAt = new Date().toISOString();
+  card.status = status;
+  column.forEach((c, i) => { c.order = i; });
+}
+
+function summarise(card: Card, thread: Thread): void {
+  const comments = thread.entries.filter((e) => e.kind === "comment");
+  const newest = comments.toReversed();
+  card.comments = comments.length;
+  card.cover =
+    newest.flatMap((c) => c.images)[0]?.key ??
+    newest.flatMap((c) => c.links).find((l) => l.image)?.image ??
+    null;
+}
+
+/** Counts and cover are recomputed rather than incremented, so a repeat is harmless. */
+async function syncCard(bucket: R2Bucket, id: string, thread: Thread): Promise<Board> {
+  const { doc } = await changeBoard(bucket, (b) => summarise(cardIn(b, id), thread));
+  return doc;
+}
+
+function parseImages(value: unknown, cardId: string): Image[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > LIMITS.imagesPerComment) {
+    throw new HttpError(400, `A comment can hold up to ${LIMITS.imagesPerComment} images.`);
+  }
+  return value.map((item: Input) => {
+    const { key, width, height } = item ?? {};
+    const size = (n: unknown) => (typeof n === "number" && n > 0 && n < 20000 ? Math.round(n) : 0);
+    if (typeof key !== "string" || !key.startsWith(mediaPrefix(cardId)) || !size(width) || !size(height)) {
+      throw new HttpError(400, "That image is not valid.");
+    }
+    return { key, width: size(width), height: size(height) };
+  });
+}
+
+export async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
+  const bucket = env.BUCKET;
+  const [, , resource, id, sub, subId] = url.pathname.split("/");
+  const route = `${request.method} ${resource}${id ? "/:id" : ""}${sub ? `/${sub}` : ""}${subId ? "/:sub" : ""}`;
+
+  switch (route) {
+    case "GET board": {
+      const known = request.headers.get("if-none-match")?.replace(/^W\/|"/g, "");
+      if (known && known === (await boardEtag(bucket))) return new Response(null, { status: 304 });
+      const { board, etag } = await readBoard(bucket);
+      return json(board, { headers: { etag: `"${etag}"` } });
+    }
+
+    case "POST cards": {
+      const input = await body(request);
+      const { doc, result } = await changeBoard(bucket, (board) => {
+        const now = new Date().toISOString();
+        const card: Card = {
+          id: String(board.nextId++),
+          title: text(input.title, "Title", LIMITS.title, true),
+          description: text(input.description, "Description", LIMITS.description),
+          roomId: roomIn(board, input.roomId),
+          points: oneOf(input.points, POINTS, "Effort"),
+          status: oneOf(input.status ?? "idea", STATUSES, "Status"),
+          order: 0, blockedReason: "", createdAt: now, statusAt: now, comments: 0, cover: null,
+        };
+        // New cards go on top, next to the form that made them.
+        const first = board.cards.find((c) => c.status === card.status && c.order === 0);
+        board.cards.push(card);
+        placeCard(board, card, card.status, first?.id ?? null);
+        return card.id;
+      });
+      return json({ board: doc, id: result }, { status: 201 });
+    }
+
+    case "PATCH cards/:id": {
+      const input = await body(request);
+      const { doc } = await changeBoard(bucket, (board) => {
+        const card = cardIn(board, id!);
+        if ("title" in input) card.title = text(input.title, "Title", LIMITS.title, true);
+        if ("description" in input) card.description = text(input.description, "Description", LIMITS.description);
+        if ("blockedReason" in input) card.blockedReason = text(input.blockedReason, "Reason", LIMITS.reason);
+        if ("roomId" in input) card.roomId = roomIn(board, input.roomId);
+        if ("points" in input) card.points = oneOf(input.points, POINTS, "Effort");
+      });
+      return json({ board: doc });
+    }
+
+    case "POST cards/:id/move": {
+      const input = await body(request);
+      const to = oneOf(input.status, STATUSES, "Status");
+      const beforeId = typeof input.beforeId === "string" ? input.beforeId : null;
+      const { doc, result: from } = await changeBoard(bucket, (board) => {
+        const card = cardIn(board, id!);
+        const previous = card.status;
+        placeCard(board, card, to, beforeId);
+        if (to !== "blocked") card.blockedReason = "";
+        return previous;
+      });
+      if (from !== to) {
+        await changeThread(bucket, id!, (t) => {
+          t.entries.push({ kind: "move", id: crypto.randomUUID(), at: new Date().toISOString(), from, to });
+        });
+      }
+      return json({ board: doc });
+    }
+
+    case "DELETE cards/:id": {
+      const { doc } = await changeBoard(bucket, (board) => {
+        cardIn(board, id!);
+        board.cards = board.cards.filter((c) => c.id !== id);
+      });
+      await deleteCardFiles(bucket, id!);
+      return json({ board: doc });
+    }
+
+    case "GET cards/:id/thread": {
+      return json(await readThread(bucket, id!));
+    }
+
+    case "POST cards/:id/media": {
+      cardIn((await readBoard(bucket)).board, id!);
+      const bytes = await readLimited(request.body, LIMITS.imageBytes);
+      if (!bytes) throw new HttpError(413, "That image is over 8 MB.");
+      const key = await storeImage(bucket, id!, bytes);
+      if (!key) throw new HttpError(415, "Use a JPEG, PNG, GIF, WebP or AVIF image.");
+      return json({ key }, { status: 201 });
+    }
+
+    case "POST cards/:id/comments": {
+      const input = await body(request);
+      cardIn((await readBoard(bucket)).board, id!);
+      const message = text(input.body, "Comment", LIMITS.body);
+      const images = parseImages(input.images, id!);
+      if (!message && !images.length) throw new HttpError(400, "Write something or add an image.");
+      const author = text(input.author, "Name", LIMITS.author) || "Someone";
+      const config = { allowPrivate: env.PREVIEW_ALLOW_PRIVATE === "1", ownHost: url.host };
+      const links = await Promise.all(
+        findUrls(message).slice(0, LIMITS.linksPerComment).map((l) => capturePreview(bucket, id!, l, config)),
+      );
+      const comment: Comment = {
+        kind: "comment", id: crypto.randomUUID(), at: new Date().toISOString(), author, body: message, images, links,
+      };
+      const { doc: thread } = await changeThread(bucket, id!, (t) => { t.entries.push(comment); });
+      return json({ board: await syncCard(bucket, id!, thread), thread }, { status: 201 });
+    }
+
+    case "DELETE cards/:id/comments/:sub": {
+      const { doc: thread, result: removed } = await changeThread(bucket, id!, (t) => {
+        const found = t.entries.find((e): e is Comment => e.kind === "comment" && e.id === subId);
+        if (!found) throw new HttpError(404, "That comment no longer exists.");
+        t.entries = t.entries.filter((e) => e !== found);
+        return found;
+      });
+      const board = await syncCard(bucket, id!, thread);
+      const keys = [...removed.images.map((i) => i.key), ...removed.links.flatMap((l) => l.image ?? [])];
+      if (keys.length) await bucket.delete(keys);
+      return json({ board, thread });
+    }
+
+    case "POST rooms": {
+      const input = await body(request);
+      const { doc, result } = await changeBoard(bucket, (board) => {
+        const name = text(input.name, "Room name", LIMITS.room, true);
+        if (board.rooms.some((r) => r.name.toLowerCase() === name.toLowerCase())) {
+          throw new HttpError(409, "There is already a room with that name.");
+        }
+        const used = new Set<Paint>(board.rooms.map((r) => r.paint));
+        const paint = input.paint === undefined
+          ? (PAINTS.find((p) => !used.has(p)) ?? PAINTS[board.rooms.length % PAINTS.length]!)
+          : oneOf(input.paint, PAINTS, "Paint");
+        const room = { id: crypto.randomUUID().slice(0, 8), name, paint };
+        board.rooms.push(room);
+        return room.id;
+      });
+      return json({ board: doc, id: result }, { status: 201 });
+    }
+
+    case "PATCH rooms/:id": {
+      const input = await body(request);
+      const { doc } = await changeBoard(bucket, (board) => {
+        const room = board.rooms.find((r) => r.id === id);
+        if (!room) throw new HttpError(404, "That room no longer exists.");
+        if ("name" in input) room.name = text(input.name, "Room name", LIMITS.room, true);
+        if ("paint" in input) room.paint = oneOf(input.paint, PAINTS, "Paint");
+      });
+      return json({ board: doc });
+    }
+
+    case "DELETE rooms/:id": {
+      const { doc } = await changeBoard(bucket, (board) => {
+        if (board.cards.some((c) => c.roomId === id)) {
+          throw new HttpError(409, "Move this room's projects somewhere else first.");
+        }
+        if (board.rooms.length === 1) throw new HttpError(409, "Keep at least one room.");
+        board.rooms = board.rooms.filter((r) => r.id !== id);
+      });
+      return json({ board: doc });
+    }
+  }
+  throw new HttpError(404, "Not found.");
+}

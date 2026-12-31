@@ -1,0 +1,70 @@
+# House projects
+
+A kanban board for jobs around the house: what's an idea, what's ready to start, what's under way, what's stuck and why.
+
+![The board](docs/screenshots/board.png)
+
+- **Cards** belong to a room and carry an effort score (1, 2, 3, 5, 8 or 13). Each room has its own paint colour.
+- **Sort** by your own order, room or effort. Filter by room, or search.
+- **Threads** take notes, mock-ups (drop, paste or pick) and links.
+- **Link previews are snapshots.** Title, description, price and picture are saved when you post, so they survive the shop changing the price or deleting the page.
+- **Blocked** cards show what they are waiting on.
+- Works on a phone (hold a card to drag it), in dark mode, and from the keyboard.
+
+| | |
+|---|---|
+| ![Mock-ups](docs/screenshots/mockups.png) | ![Link preview](docs/screenshots/link-preview.png) |
+| ![Dragging](docs/screenshots/dragging.png) | ![Dark theme](docs/screenshots/dark.png) |
+
+Keys: `N` new project, `/` search, `Enter` open a card, `Alt` + arrows move it, `Esc` close or cancel a drag.
+
+## How it works
+
+One Cloudflare Worker serves the page and the API. R2 is the only storage:
+
+```
+db/board.json            rooms and cards
+db/threads/<card>.json   one thread per card
+media/<card>/<file>      mock-ups and captured preview pictures
+```
+
+Writes only succeed if the file has not changed since it was read, and retry otherwise, so two people editing at once don't overwrite each other.
+
+### Who can open it
+
+The Worker checks the visitor's IP address before anything else, including before serving the page. Anything not on the list gets a 403, and an empty list lets nobody in. Writes must also come from the board's own page, so another website open in a browser at home can't change it.
+
+There are no accounts. Anyone on your home network can read and edit everything, and the name on a comment is whatever they type.
+
+## Deploy
+
+You need Node 22+, Terraform 1.5+ and a Cloudflare account.
+
+1. In the Cloudflare dashboard, open **R2** once and complete the subscription step. The free allowance applies, but Cloudflare bills for use beyond it.
+2. Open **Workers & Pages** once, so your account gets a `workers.dev` subdomain.
+3. Create an API token with **Workers Scripts: Edit** and **Workers R2 Storage: Edit** for your account.
+4. Then:
+
+```sh
+npm ci
+cp terraform/example.tfvars terraform/terraform.tfvars   # add your account ID
+export CLOUDFLARE_API_TOKEN=...
+npm run deploy
+```
+
+`npm run deploy` builds, looks up your current public IP, and runs `terraform apply`, which asks before changing anything. **If your home IP changes, run it again.** It replaces the old address. Permanent extras go in `extra_ips`.
+
+Terraform state stays on your machine, in `terraform/`. It and your `.tfvars` files are gitignored because they contain your IP and account ID. Back up the state file. The bucket is protected from `terraform destroy`.
+
+### Free plan limits
+
+Workers allows 100,000 requests a day. An open tab checks for changes every 20 seconds, which is about 4,300 a day if left open. R2 includes 10 GB of storage, and pictures are shrunk before upload.
+
+## Develop
+
+```sh
+npm run dev         # http://localhost:8787, with local storage
+npm test            # Worker tests, in the Workers runtime
+npm run test:e2e    # browser tests; also refreshes docs/screenshots
+npm run check       # all of it, plus types
+```

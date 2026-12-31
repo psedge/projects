@@ -1,0 +1,15 @@
+// Used for local development and for bundling only. Production is applied by terraform/.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "projects",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-08-22",
+  "assets": {
+    "directory": "dist/client",
+    "binding": "ASSETS",
+    // The IP firewall lives in the Worker, so it must see every request, including the HTML.
+    "run_worker_first": true
+  },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "projects-db" }],
+  "vars": { "ALLOWED_IPS": "127.0.0.1,::1" }
+}
