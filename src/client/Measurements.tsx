@@ -35,7 +35,7 @@ function Cm({ label, value, locked, min = 1, max = LIMITS.centimetres, onChange 
   );
 }
 
-const SHAPE_NAME: Record<Shape, string> = { box: "Plain block", drawers: "Drawers", shelves: "Bookshelf", cushion: "Cushion", sofabed: "Wall sofa bed", door: "Door", window: "Window", ring: "Ring lamp" };
+const SHAPE_NAME: Record<Shape, string> = { box: "Plain block", drawers: "Drawers", shelves: "Bookshelf", cushion: "Cushion", sofabed: "Wall sofa bed", door: "Door", window: "Window", ring: "Ring lamp", bike: "Bicycle", pegboard: "Pegboard", roll: "Rolled mat" };
 const STAGE_NAME: Record<Stage, string> = { wall: "On the wall", sofa: "Sofa", bed: "Bed" };
 const FINISH_NAME: Record<Finish, string> = {
   plain: "Painted", plaster: "Plaster", oak: "Oak", walnut: "Walnut", parquet: "Herringbone", linen: "Linen", jute: "Jute",

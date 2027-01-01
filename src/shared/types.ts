@@ -135,7 +135,7 @@ export type Section = "mockups" | "mood";
 export const TINTS = ["white", "cream", "charcoal", "orange", ...PAINTS] as const;
 export type Tint = (typeof TINTS)[number];
 
-export const SHAPES = ["box", "drawers", "shelves", "cushion", "sofabed", "door", "window", "ring"] as const;
+export const SHAPES = ["box", "drawers", "shelves", "cushion", "sofabed", "door", "window", "ring", "bike", "pegboard", "roll"] as const;
 export type Shape = (typeof SHAPES)[number];
 
 /** A wall-hung sofa bed: out of the way, folded to sit on, or flat on the floor. */

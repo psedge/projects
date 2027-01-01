@@ -132,6 +132,49 @@ export function build(b: Block): Group {
     }
     onWall(add(frame, h - frame * 2, 4, 0, 0, face + 2));
     onWall(add(w, 3, d, 0, -h / 2 + 1.5, 0)); // Its depth is how far the sill comes in.
+  } else if (b.shape === "bike") {
+    // Seen from the side: its length is the width, and the handlebars set the depth.
+    const dark = new MeshLambertMaterial({ color: "#2b2d2f" });
+    const at = (x: number, y: number, z = 0) => new Vector3((x * w) / 178, (y * h) / 105 - h / 2, z);
+    const tube = (from: Vector3, to: Vector3, radius: number, look: Material = skin) => {
+      const mesh = new Mesh(new CylinderGeometry(radius, radius, from.distanceTo(to), 14), look);
+      mesh.position.copy(from).lerp(to, 0.5);
+      mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), to.clone().sub(from).normalize());
+      mesh.castShadow = true;
+      group.add(mesh);
+    };
+    const [rear, front, crank, seat, head] = [at(-55, 34), at(55, 34), at(-10, 29), at(-25, 82), at(37, 82)];
+    for (const hub of [rear, front]) {
+      const wheel = new Mesh(new TorusGeometry(32, 2, 12, 56), dark);
+      wheel.scale.set(w / 178, h / 105, 1);
+      wheel.position.copy(hub);
+      wheel.castShadow = true;
+      group.add(wheel);
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 8;
+        const spoke = new Vector3((Math.cos(a) * 31 * w) / 178, (Math.sin(a) * 31 * h) / 105, 0);
+        tube(hub.clone().sub(spoke), hub.clone().add(spoke), 0.2, dark);
+      }
+    }
+    for (const [from, to] of [[crank, seat], [crank, head], [seat, head], [rear, crank], [rear, seat], [front, head]] as const) tube(from, to, 1.7);
+    tube(seat, at(-28, 94), 1.3, dark);
+    add((26 * w) / 178, 4, Math.min(14, d), (-29 * w) / 178, (96 * h) / 105 - h / 2, 0, dark);
+    tube(head, at(35, 102), 1.4, dark);
+    tube(at(37, 103, -d / 2), at(37, 103, d / 2), 1.4, dark);
+    tube(at(-10, 29, -Math.min(18, d / 2)), at(-10, 29, Math.min(18, d / 2)), 1.6, dark);
+  } else if (b.shape === "pegboard") {
+    add(w, h, d, 0, 0, 0);
+    const step = 5;
+    const [across, down] = [Math.floor((w - 4) / step), Math.floor((h - 4) / step)];
+    const holes = new InstancedMesh(new CylinderGeometry(0.5, 0.5, 0.2, 8).rotateX(Math.PI / 2), new MeshLambertMaterial({ color: "#3a3a36" }), across * down);
+    for (let i = 0; i < across * down; i++) holes.setMatrixAt(i, new Matrix4().setPosition(((i % across) - (across - 1) / 2) * step, (Math.floor(i / across) - (down - 1) / 2) * step, d / 2 + 0.05));
+    group.add(holes);
+  } else if (b.shape === "roll") {
+    const mat = new Mesh(new CylinderGeometry(0.5, 0.5, 1, 32), skin);
+    mat.rotation.z = Math.PI / 2;
+    mat.scale.set(h, w, d);
+    mat.castShadow = mat.receiveShadow = true;
+    group.add(mat);
   } else if (b.shape === "ring") {
     const tube = Math.min(d, w / 2, h / 2) / 2;
     const glow = new Mesh(new TorusGeometry(1, tube / (w / 2 - tube), 24, 72), new MeshLambertMaterial({ color: TINT[b.paint], emissive: TINT[b.paint], emissiveIntensity: 0.45 }));
