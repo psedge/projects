@@ -122,7 +122,8 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .card-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--ink-2); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .card-foot .swatch { margin-right: -5px; }
 .card-room { overflow: hidden; text-overflow: ellipsis; }
-.card-comments { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.card-todo, .card-comments { display: inline-flex; align-items: center; gap: 4px; }
+.card-todo, .card-comments:not(.card-todo + *) { margin-left: auto; }
 .column[data-status="done"] .card h3 { color: var(--ink-2); }
 .lifted { position: fixed; top: 0; left: 0; z-index: 50; pointer-events: none; will-change: transform; }
 .lifted-shadow { position: absolute; inset: 0; z-index: -1; border-radius: inherit; box-shadow: var(--shadow-high); }
@@ -169,6 +170,20 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .comment { padding: 14px 0 18px; }
 .comment-head { display: flex; align-items: baseline; gap: 9px; }
 .comment-head strong { font-weight: 600; }
+.todos { display: grid; min-width: 0; padding: 4px 0 20px; }
+.todos ul { margin: 0; padding: 0; list-style: none; }
+.todos li { overflow: clip; overflow-clip-margin: 4px; }
+.todos li > div { display: grid; grid-template-columns: 26px 1fr 30px; align-items: start; }
+.todos textarea { display: block; padding: 4px 0; border: 0; background: none; line-height: 22px; transition: color .3s; }
+.todos [data-done] textarea { color: var(--ink-2); text-decoration: line-through; text-decoration-thickness: 1px; }
+.todos > input { height: 30px; margin-left: 26px; padding: 0; border: 0; background: none; outline: 0; border-bottom: 1px solid transparent; border-radius: 0; transition: border-color .25s; }
+.todos > input:focus { border-color: var(--line); }
+.tick { position: relative; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 7px; border: 1px solid var(--ink-2); transition: background .25s, border-color .25s; }
+.tick::before { content: ""; position: absolute; inset: -8px; }
+.tick[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: var(--page); }
+.todo-remove { display: grid; place-items: center; width: 30px; height: 30px; color: var(--ink-2); transition: opacity .25s, color .25s; }
+.todo-remove:hover { color: var(--ink); }
+@media (hover: hover) { .todo-remove { opacity: 0; } .todos li:hover .todo-remove, .todo-remove:focus-visible { opacity: 1; } }
 .text-button { color: var(--ink-2); font-size: 13.5px; transition: color .25s, opacity .25s; }
 .text-button:hover { color: var(--ink); }
 .text-button.danger { color: var(--danger); text-decoration: underline; text-underline-offset: 3px; }
@@ -210,7 +225,7 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .tabs .segmented button { font: 400 18px/1 var(--serif); height: 42px; }
 .tabs .chip-count { font: 400 13px/1 var(--sans); }
 
-.pictures { display: grid; gap: 16px; min-height: 220px; align-content: start; outline: 1px dashed transparent; outline-offset: 10px; transition: outline-color .25s; }
+.pictures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 220px; align-content: start; outline: 1px dashed transparent; outline-offset: 10px; transition: outline-color .25s; }
 .pictures[data-over] { outline-color: var(--ink-2); }
 .pictures-bar { display: flex; align-items: center; gap: 8px; }
 .pictures-bar input[type="url"] { flex: 1; min-width: 0; height: 36px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; outline: 0; transition: border-color .25s; }
@@ -228,6 +243,25 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .wall figure:hover .wall-remove, .wall-remove:focus-visible { opacity: 1; }
 /* On touch screens, remove from the full-size view instead. */
 @media (hover: none) { .wall-remove { display: none; } }
+.wall figcaption { display: flex; align-items: center; gap: 8px; height: 36px; }
+.note { flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: none; outline: 0; font-size: 14px; text-overflow: ellipsis; transition: border-color .25s; }
+.note:focus { border-color: var(--line); }
+.reacts { display: flex; flex: none; }
+.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-size: 15px; line-height: 1; }
+.reacts .emoji { width: 26px; height: 30px; filter: grayscale(1); opacity: .35; padding: 0; overflow: hidden; transition: width .3s var(--ease), opacity .25s, filter .25s, transform .3s var(--ease); }
+.reacts .emoji:hover { opacity: .8; }
+.reacts .emoji:active { transform: scale(.85); }
+.reacts .emoji[aria-pressed="true"] { filter: none; opacity: 1; }
+/* Untouched pictures stay bare until you reach for them. */
+@media (hover: hover) {
+  .wall figure:not(:hover) .reacts:not(:focus-within) .emoji[aria-pressed="false"] { width: 0; opacity: 0; }
+  .note:placeholder-shown:not(:focus) { opacity: 0; }
+  .wall figure:hover .reacts .emoji[aria-pressed="false"]:hover { opacity: .8; }
+  .wall figure:hover .note { opacity: 1; }
+}
+.mood-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.mood-tools > div { display: flex; gap: 18px; }
+.mood-tools .chip:disabled { opacity: .4; cursor: default; }
 .choices { overflow: clip; }
 .choices header { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px; }
 .choices h4, .measure h4 { margin: 0; font-size: 14px; font-weight: 500; }
@@ -328,6 +362,11 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
   .detail textarea:not(.detail-title), .detail input { font-size: 16px; }
   .tabs .segmented button { font-size: 17px; }
   .wall { columns: 2; }
+  .mood-tools > div { gap: 14px; }
+  .wall figcaption { flex-wrap: wrap; height: auto; gap: 0; padding-bottom: 6px; }
+  .note { flex-basis: 100%; }
+  .reacts { margin-left: -5px; }
+  .reacts .emoji { width: 34px; }
   .pictures-bar { flex-wrap: wrap; }
   .pictures-bar input[type="url"] { flex-basis: 100%; }
   .room-view { height: 320px; }

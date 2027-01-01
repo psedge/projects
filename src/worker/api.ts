@@ -1,5 +1,5 @@
 import {
-  BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, PAINTS, POINTS, SHAPES, SPACE_DEFAULTS, STATUSES, TINTS,
+  BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, PAINTS, POINTS, REACTIONS, SHAPES, SPACE_DEFAULTS, STATUSES, TINTS,
   type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Section, type Space, type Status, type Surface, type Thread,
 } from "../shared/types";
 import type { Env } from "./index";
@@ -63,6 +63,9 @@ function summarise(card: Card, thread: Thread, plan: Plan): void {
   const comments = thread.entries.filter((e) => e.kind === "comment");
   const newest = comments.toReversed();
   card.comments = comments.length;
+  const total = plan.todos.length;
+  if (total) card.todo = { done: plan.todos.filter((t) => t.done).length, total };
+  else delete card.todo;
   card.cover =
     plan.mockups.at(-1)?.key ??
     newest.flatMap((c) => c.images)[0]?.key ??
@@ -305,6 +308,56 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       const board = await syncCard(bucket, id!);
       await bucket.delete(key);
       return json({ board, plan });
+    }
+
+    case "PATCH cards/:id/pictures/:sub": {
+      const input = await body(request);
+      const { board } = await readBoard(bucket);
+      cardIn(board, id!);
+      const { doc: plan } = await changePlan(bucket, id!, (p) => {
+        const picture = p.mood.find((x) => x.id === subId);
+        if (!picture) throw new HttpError(404, "That picture is no longer on the mood board.");
+        if ("note" in input) picture.note = text(input.note, "Note", LIMITS.note).replace(/\s+/g, " ");
+        // Each reaction is switched on its own, so two people reacting at once both count.
+        const on = new Set(picture.reactions);
+        for (const r of REACTIONS) {
+          if (r in input) { if (oneOf(input[r], [true, false], "Reaction")) on.add(r); else on.delete(r); }
+        }
+        picture.reactions = REACTIONS.filter((r) => on.has(r));
+      });
+      return json({ board, plan });
+    }
+
+    case "POST cards/:id/todos": {
+      const input = await body(request);
+      cardIn((await readBoard(bucket)).board, id!);
+      // The page picks the id, so a new item can be ticked before the save returns.
+      const todo = { id: text(input.id, "Id", 40) || crypto.randomUUID(), text: text(input.text, "To-do", LIMITS.todo, true), done: false };
+      const { doc: plan } = await changePlan(bucket, id!, (p) => {
+        if (p.todos.some((t) => t.id === todo.id)) throw new HttpError(409, "That to-do is already there.");
+        if (p.todos.length >= LIMITS.todos) throw new HttpError(409, `A list can hold up to ${LIMITS.todos} to-dos.`);
+        p.todos.push(todo);
+      });
+      return json({ board: await syncCard(bucket, id!), plan }, { status: 201 });
+    }
+
+    case "PATCH cards/:id/todos/:sub": {
+      const input = await body(request);
+      const { doc: plan } = await changePlan(bucket, id!, (p) => {
+        const todo = p.todos.find((t) => t.id === subId);
+        if (!todo) throw new HttpError(404, "That to-do is no longer on the list.");
+        if ("text" in input) todo.text = text(input.text, "To-do", LIMITS.todo, true);
+        if ("done" in input) todo.done = oneOf(input.done, [true, false], "Done");
+      });
+      return json({ board: "done" in input ? await syncCard(bucket, id!) : (await readBoard(bucket)).board, plan });
+    }
+
+    case "DELETE cards/:id/todos/:sub": {
+      const { doc: plan } = await changePlan(bucket, id!, (p) => {
+        if (!p.todos.some((t) => t.id === subId)) throw new HttpError(404, "That to-do is already gone.");
+        p.todos = p.todos.filter((t) => t.id !== subId);
+      });
+      return json({ board: await syncCard(bucket, id!), plan });
     }
 
     case "PUT cards/:id/space": {

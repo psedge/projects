@@ -180,6 +180,35 @@ describe("plans", () => {
     expect(find(after.board, id)).toMatchObject({ cover: mood, comments: 1 });
   });
 
+  it("keeps a to-do list, and counts it on the card", async () => {
+    const { id } = await add("Shelf");
+    const todos = `/api/cards/${id}/todos`;
+    const first = await ok<Changed>(call("POST", todos, { id: "a", text: " Buy brackets " }));
+    expect(first.plan.todos).toEqual([{ id: "a", text: "Buy brackets", done: false }]);
+    await ok(call("POST", todos, { id: "b", text: "Find the studs" }));
+    const ticked = await ok<Changed>(call("PATCH", `${todos}/a`, { done: true }));
+    expect(find(ticked.board, id).todo).toEqual({ done: 1, total: 2 });
+    expect((await ok<Changed>(call("PATCH", `${todos}/b`, { text: "Find studs" }))).plan.todos[1]).toEqual({ id: "b", text: "Find studs", done: false });
+    for (const bad of [{ text: "" }, { done: "yes" }]) expect((await call("PATCH", `${todos}/a`, bad)).status).toBe(400);
+    expect((await call("POST", todos, { id: "a", text: "Again" })).status).toBe(409);
+    expect((await call("PATCH", `${todos}/zzz`, { done: true })).status).toBe(404);
+    await ok(call("DELETE", `${todos}/a`));
+    expect(find((await ok<Changed>(call("DELETE", `${todos}/b`))).board, id).todo).toBeUndefined();
+  });
+
+  it("marks mood pictures with reactions and one short note", async () => {
+    const { id } = await add("Hall");
+    const { key } = await ok<{ key: string }>(call("POST", `/api/cards/${id}/media`, PNG));
+    const { plan } = await ok<Changed>(call("POST", `/api/cards/${id}/pictures`, { section: "mood", images: [{ key, width: 1, height: 1 }] }));
+    const path = `/api/cards/${id}/pictures/${plan.mood[0]!.id}`;
+    await ok(call("PATCH", path, { thinking: true }));
+    await ok(call("PATCH", path, { heart: true, note: "Love\nthis" }));
+    expect((await ok<Changed>(call("PATCH", path, { note: "Too dark" }))).plan.mood[0]).toMatchObject({ reactions: ["heart", "thinking"], note: "Too dark" });
+    expect((await ok<Changed>(call("PATCH", path, { heart: false }))).plan.mood[0]).toMatchObject({ reactions: ["thinking"], note: "Too dark" });
+    for (const bad of [{ heart: 1 }, { note: "x".repeat(141) }]) expect((await call("PATCH", path, bad)).status).toBe(400);
+    expect((await call("PATCH", `/api/cards/${id}/pictures/zzz`, { star: true })).status).toBe(404);
+  });
+
   it("lists a Pinterest board, then copies only the chosen pin", async () => {
     const { id } = await add("Kitchen");
     const fetcher = vi.fn(async (input: string) => (input.endsWith(".rss") ? new Response(FEED) : image()));

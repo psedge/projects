@@ -1,4 +1,4 @@
-import type { Board, Image, PinChoice, Plan, Section, Space, Status, Thread } from "../shared/types";
+import type { Board, Image, PinChoice, Plan, Reaction, Section, Space, Status, Thread, Todo } from "../shared/types";
 
 export class ApiError extends Error {}
 
@@ -54,6 +54,11 @@ export const api = {
   plan: (id: string) => send<Plan>("GET", `/api/cards/${id}/plan`),
   addPictures: (id: string, section: Section, images: Image[]) => send<Planned>("POST", `/api/cards/${id}/pictures`, { section, images }),
   deletePicture: (id: string, pictureId: string) => send<Planned>("DELETE", `/api/cards/${id}/pictures/${pictureId}`),
+  markPicture: (id: string, pictureId: string, mark: Partial<Record<Reaction, boolean>> & { note?: string }) =>
+    send<Planned>("PATCH", `/api/cards/${id}/pictures/${pictureId}`, mark),
+  addTodo: (id: string, todo: Todo) => send<Planned>("POST", `/api/cards/${id}/todos`, todo),
+  patchTodo: (id: string, todoId: string, patch: Partial<Pick<Todo, "text" | "done">>) => send<Planned>("PATCH", `/api/cards/${id}/todos/${todoId}`, patch),
+  deleteTodo: (id: string, todoId: string) => send<Planned>("DELETE", `/api/cards/${id}/todos/${todoId}`),
   pull: (id: string, url: string) => send<Planned | { choices: PinChoice[] }>("POST", `/api/cards/${id}/pins`, { url }),
   take: (id: string, pin: PinChoice) => send<Planned>("POST", `/api/cards/${id}/pins`, pin),
   saveSpace: (id: string, space: Space) => send<Planned>("PUT", `/api/cards/${id}/space`, space),

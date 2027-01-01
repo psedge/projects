@@ -42,6 +42,7 @@ const CardFace = memo(function CardFace({ card, room }: { card: Card; room: Room
           <span className="card-room">{room.name}</span>
           <Effort points={card.points} />
           {showAge && <span>{age === 1 ? "1 day" : `${age} days`}</span>}
+          {card.todo && <span className="card-todo" title={`${card.todo.done} of ${card.todo.total} to-dos done`}><Icon name="check" size={14} />{card.todo.done}/{card.todo.total}</span>}
           {card.comments > 0 && <span className="card-comments" title={`${card.comments} comments`}><Icon name="chat" size={14} />{card.comments}</span>}
         </div>
       </div>

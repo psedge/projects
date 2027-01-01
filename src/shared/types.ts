@@ -38,6 +38,8 @@ export interface Card {
   /** Derived from the thread, so the board can render without loading threads. */
   comments: number;
   cover: string | null;
+  /** Derived from the to-do list. Missing on cards without one. */
+  todo?: { done: number; total: number };
 }
 
 export interface Board {
@@ -94,6 +96,18 @@ export interface Picture extends Image {
   title: string;
   /** The page it was pulled from, or empty for an upload. */
   source: string;
+  /** Mood board only. Shared by the household, because nobody logs in. */
+  reactions?: Reaction[];
+  note?: string;
+}
+
+export const REACTIONS = ["heart", "star", "thinking"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+export interface Todo {
+  id: string;
+  text: string;
+  done: boolean;
 }
 
 export type Section = "mockups" | "mood";
@@ -162,6 +176,7 @@ export interface Plan {
   mockups: Picture[];
   mood: Picture[];
   space: Space | null;
+  todos: Todo[];
 }
 
 /** A pin offered from a Pinterest board, not yet copied. */
@@ -173,6 +188,9 @@ export interface PinChoice {
 
 export const LIMITS = {
   pictures: 120,
+  note: 140,
+  todos: 100,
+  todo: 200,
   blocks: 40,
   centimetres: 3000,
   title: 160,

@@ -8,7 +8,9 @@ A kanban board for jobs around the house: what's an idea, what's ready to start,
 - **Blocked** cards show what they are waiting on.
 - Works on a phone (hold a card to drag it), in dark mode, and from the keyboard.
 
-Each card opens into four parts.
+Each card has a to-do list, with its progress shown on the board, and opens into four parts.
+
+![A card with its to-do list](docs/screenshots/card.jpg)
 
 ### Thread
 
@@ -19,6 +21,8 @@ Notes, photos and links. Link previews are snapshots: the title, description, pr
 ### Mood board
 
 Upload photos, or paste a link to a pin or any web page to copy its picture. Paste a public Pinterest board to see its latest pins (about 25) and choose which to keep.
+
+Mark pictures ❤️, ⭐ or 🤔 and give each a one-line comment, then filter or sort by reaction. Reactions are shared by the household, because nobody logs in.
 
 ![A mood board](docs/screenshots/mood-board.jpg)
 
@@ -53,7 +57,7 @@ One Cloudflare Worker serves the page and the API. R2 is the only storage:
 ```
 db/board.json            rooms and cards
 db/threads/<card>.json   one thread per card
-db/plans/<card>.json     mock-ups, mood board and measurements
+db/plans/<card>.json     mock-ups, mood board, measurements and to-dos
 media/<card>/<file>      mock-ups and captured preview pictures
 ```
 

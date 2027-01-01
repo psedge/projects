@@ -71,6 +71,13 @@ try {
   await call("PATCH", `/api/cards/${ids.kitchen}`, { description: "Keep the sink under the window. Everything else can move." });
   await say("kitchen", "Robin", "Found a tap that clears the sill when the window opens. https://harbourtaps.example/mixer".replace("https://harbourtaps.example/mixer", `http://localhost:${SHOP}/mixer`));
   await say("kitchen", "Sam", "This is the feeling I'm after: dark wood, plates on show, low sun.", [await upload(ids.kitchen, "tap-3")]);
+  for (const [text, done] of [["Measure the chimney breast", true], ["Ask about moving the gas", true], ["Order worktop samples", false], ["Choose the tap", false]]) {
+    const { plan } = await call("POST", `/api/cards/${ids.kitchen}/todos`, { text });
+    if (done) await call("PATCH", `/api/cards/${ids.kitchen}/todos/${plan.todos.at(-1).id}`, { done });
+  }
+  const { mood } = await (await fetch(`${BASE}/api/cards/${ids.kitchen}/plan`)).json();
+  const marks = [[9, { heart: true }], [8, { heart: true, star: true, note: "For the blind" }], [7, { star: true }], [6, { thinking: true, note: "Too pale next to oak?" }], [2, { heart: true, note: "This light" }], [0, { star: true }]];
+  for (const [i, mark] of marks) await call("PATCH", `/api/cards/${ids.kitchen}/pictures/${mood[i].id}`, mark);
   const block = (name, paint, width, depth, height, left, back, up = 0) => ({ id: name, name, paint, width, depth, height, left, back, up });
   await call("PUT", `/api/cards/${ids.kitchen}/space`, { width: 420, depth: 340, height: 240, blocks: [
     block("Sink run", "putty", 300, 62, 90, 60, 0), block("Fridge", "sky", 60, 65, 185, 0, 0),
@@ -94,7 +101,10 @@ try {
     await page.screenshot({ path: `${OUT}/${name}.jpg`, type: "jpeg", quality: 84 });
   };
   const tab = (page, name) => page.getByRole("radio", { name }).click();
-  const scroll = (page) => page.locator(".detail").evaluate((el) => el.scrollTo(0, el.querySelector(".tabs").offsetTop - 24));
+  const scroll = async (page) => {
+    await page.waitForTimeout(700); // The panel is still widening.
+    await page.locator(".detail").evaluate((el) => el.scrollTo(0, el.querySelector(".tabs").offsetTop - 24));
+  };
   const kitchen = `${BASE}/?card=HOME-${ids.kitchen}`;
 
   const page = await open();

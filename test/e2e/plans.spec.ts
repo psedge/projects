@@ -112,3 +112,57 @@ test("dress a room, save the view, and see changes made elsewhere", async ({ pag
   await page.request.put(`/api/cards/${id}/space`, { data: { ...space, width: 222 } });
   await expect(page.locator(".room-size").first()).toHaveText("222", { timeout: 9000 });
 });
+
+test("to-do list: add, tick quickly, edit, remove", async ({ page }) => {
+  await openNew(page, "Shelf");
+  const input = page.getByLabel("New to-do");
+  for (const text of ["Buy brackets", "Find the studs", "Paint"]) { await input.fill(text); await page.keyboard.press("Enter"); }
+  await page.getByRole("checkbox", { name: "Buy brackets" }).click();
+  await page.getByRole("checkbox", { name: "Find the studs" }).click();
+  await page.getByLabel("Edit: Paint").fill("Paint it sage");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-card]", { hasText: "Shelf" })).toContainText("2/3");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/todos.png` });
+  await page.locator(".todos li", { hasText: "Find the studs" }).hover();
+  await page.getByRole("button", { name: "Remove: Find the studs" }).click();
+  await expect(page.locator("[data-card]", { hasText: "Shelf" })).toContainText("1/2");
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Buy brackets" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Paint it sage" })).not.toBeChecked();
+});
+
+test("mood board: react, comment, filter and sort", async ({ page }) => {
+  await openNew(page, "Palette");
+  await page.getByRole("radio", { name: "Mood board" }).click();
+  await page.getByTestId("mood-input").setInputFiles([[210, 220, 214], [92, 74, 70], [170, 120, 90]].map((c, i) =>
+    ({ name: `${i}.png`, mimeType: "image/png", buffer: shelves(c, [120, 96, 70]) })));
+  const figures = page.locator(".wall figure");
+  await expect(figures).toHaveCount(3);
+  const src = (i: number) => figures.nth(i).locator("img").getAttribute("src");
+  const [newest, middle, oldest] = [await src(0), await src(1), await src(2)];
+  await figures.nth(1).hover();
+  await figures.nth(1).getByRole("button", { name: "star" }).click();
+  await figures.nth(2).hover();
+  await figures.nth(2).getByRole("button", { name: "heart" }).click();
+  await figures.nth(2).getByPlaceholder("Add a comment").fill("This one for the hall");
+  await page.keyboard.press("Enter");
+  await page.getByRole("radio", { name: "By reaction" }).click();
+  await expect.poll(async () => [await src(0), await src(1), await src(2)]).toEqual([oldest, middle, newest]);
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/mood.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page);
+  expect(await page.locator(".detail").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Only star, 1" }).click();
+  await expect(figures).toHaveCount(1);
+  expect(await src(0)).toBe(middle);
+  await figures.first().getByRole("button", { name: "star" }).click(); // The last star goes, so the filter lifts.
+  await expect(figures).toHaveCount(3);
+  await page.waitForTimeout(500);
+  await page.reload();
+  await page.getByRole("radio", { name: "Mood board" }).click();
+  await expect(figures.nth(2).getByLabel("Comment on picture")).toHaveValue("This one for the hall");
+  await expect(figures.nth(2).getByRole("button", { name: "heart" })).toHaveAttribute("aria-pressed", "true");
+});

@@ -8,10 +8,14 @@ import { api, type CardPatch } from "./api";
 import { Lightbox, type Zoomed } from "./Lightbox";
 import { Measurements } from "./Measurements";
 import { Pictures } from "./Pictures";
+import { Todos } from "./Todos";
 import { Editable, GrowingText, Icon, RoomPicker, Segmented } from "./parts";
 import { ago, fullDate, mediaUrl, prepareImage, useStored, type Draft } from "./util";
 
 export type Change = <T extends { board: Board }>(optimistic: null, request: () => Promise<T>) => Promise<T | null>;
+
+/** Shows a change to the plan at once, then saves it. */
+export type EditPlan = (next: (plan: Plan) => Plan, request: () => Promise<{ board: Board; plan: Plan }>) => Promise<void>;
 
 /** Turns links in plain text into anchors. React escapes everything else. */
 function Linked({ text }: { text: string }) {
@@ -175,6 +179,18 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
   // Counts changes made here, so a slower answer from before one is thrown away.
   const edits = useRef(0);
   const keepPlan = (next: Plan) => { edits.current++; setPlan(next); };
+  const saving = useRef(0);
+  const editPlan: EditPlan = async (next, request) => {
+    saving.current++;
+    edits.current++;
+    setPlan((p) => p && next(p));
+    const result = await change(null, request);
+    edits.current++;
+    if (--saving.current) return; // A later change is on its way, and its answer will include this one.
+    if (result) return setPlan(result.plan);
+    const truth = await api.plan(card.id).catch(() => null);
+    if (truth && !saving.current) setPlan(truth);
+  };
   const keepThread = (next: Thread) => { edits.current++; setThread(next); };
 
   useEffect(() => {
@@ -186,7 +202,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
       if (document.visibilityState !== "visible") return;
       const before = edits.current;
       const [p, t] = await Promise.all([api.plan(card.id), api.thread(card.id)]).catch(() => [null, null]);
-      if (!current || !p || !t || edits.current !== before) return;
+      if (!current || !p || !t || saving.current || edits.current !== before) return;
       setPlan(same(p));
       setThread(same(t));
     }, LIVE_MS);
@@ -238,7 +254,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
         </header>
 
         <div className="detail-body">
-          <div className="field wide">
+          <div className="field"><h3>Status</h3>
             <Segmented label="Status" value={card.status} options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} onChange={onMove} />
           </div>
           <AnimatePresence initial={false}>
@@ -252,10 +268,12 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
           <div className="field"><h3>Effort</h3><Segmented label="Effort" value={card.points} options={POINTS.map((p) => ({ value: p as number, label: p }))} onChange={(points) => onPatch({ points })} /></div>
           <Editable className="description" aria-label="Description" placeholder="Measurements, materials, who to call" value={card.description} maxLength={LIMITS.description} onSave={(description) => onPatch({ description })} />
 
+          {plan && <div className="field"><h3>To do</h3><Todos cardId={card.id} plan={plan} edit={editPlan} /></div>}
+
           <div className="field wide tabs"><Segmented<Tab> label="Section" value={tab} options={tabs} onChange={setTab} /></div>
           {tab === "measure" && plan && <Measurements cardId={card.id} plan={plan} change={change} onPlan={keepPlan} />}
           {(tab === "mockups" || tab === "mood") && plan && (
-            <Pictures key={tab} section={tab} cardId={card.id} plan={plan} thread={thread} change={change} onPlan={keepPlan} onZoom={setZoomed} onError={onError} />
+            <Pictures key={tab} section={tab} cardId={card.id} plan={plan} thread={thread} change={change} edit={editPlan} onPlan={keepPlan} onZoom={setZoomed} onError={onError} />
           )}
 
           {tab === "thread" && <><section className="thread" aria-label="Thread">
