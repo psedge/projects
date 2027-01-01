@@ -54,6 +54,14 @@ npm run deploy
 
 `npm run deploy` builds, looks up your current public IP, and runs `terraform apply`, which asks before changing anything. **If your home IP changes, run it again.** It replaces the old address. Permanent extras go in `extra_ips`.
 
+### Deploys from GitHub
+
+Every push to `main` that passes the checks is deployed by GitHub Actions, using `wrangler.production.jsonc`. It updates the code only. The bucket and the IP list stay under Terraform on your machine, and the deploy leaves the live IP list as it finds it. Afterwards it confirms that the board refuses GitHub's own address.
+
+It needs a `production` environment, limited to `main`, holding three secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `BOARD_URL`.
+
+`npm run deploy` also uploads your local code, so it stops if your checkout differs from `origin/main`.
+
 Terraform state stays on your machine, in `terraform/`. It and your `.tfvars` files are gitignored because they contain your IP and account ID. Back up the state file. The bucket is protected from `terraform destroy`.
 
 ### Free plan limits

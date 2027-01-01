@@ -1,0 +1,14 @@
+// Used by GitHub Actions to update the code. Terraform owns everything else.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "projects",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-08-22",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Leaves ALLOWED_IPS as Terraform set it. Without this, a deploy would erase it.
+  "keep_vars": true,
+  "assets": { "directory": "dist/client", "binding": "ASSETS", "run_worker_first": true },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "projects-db" }],
+  "observability": { "enabled": true }
+}

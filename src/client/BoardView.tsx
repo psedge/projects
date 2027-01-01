@@ -21,7 +21,7 @@ export function sortCards(cards: Card[], sort: Sort, rooms: Room[]): Card[] {
 }
 
 const EMPTY: Record<Status, string> = {
-  idea: "Half-formed thoughts welcome. Add one below.",
+  idea: "Half-formed thoughts welcome. Press + to add one.",
   ready: "Decided and ready to start.",
   doing: "Nothing on the go.",
   blocked: "Nothing is stuck.",

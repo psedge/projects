@@ -48,6 +48,12 @@ describe("access", () => {
     expect((await call("POST", "/api/cards", card, { origin: ORIGIN })).status).toBe(201);
   });
 
+  it("sends plain http to https", async () => {
+    const r = await worker.fetch("http://projects.test/?card=HOME-1", { redirect: "manual" });
+    expect(r.status).toBe(308);
+    expect(r.headers.get("location")).toBe("https://projects.test/?card=HOME-1");
+  });
+
   it("sets security headers", async () => {
     const r = await call("GET", "/api/board");
     expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");

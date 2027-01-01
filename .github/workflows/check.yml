@@ -1,4 +1,4 @@
-name: check
+name: check and deploy
 on:
   push: { branches: [main] }
   pull_request:
@@ -21,3 +21,27 @@ jobs:
       - run: npm run test:e2e
       - run: terraform -chdir=terraform fmt -check
       - run: terraform -chdir=terraform init -input=false && terraform -chdir=terraform validate
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency: { group: deploy }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run build:client
+      # Only this step can see the Cloudflare token.
+      - run: ./scripts/deploy-code.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+      - run: ./scripts/check-firewall.sh
+        env:
+          BOARD_URL: ${{ secrets.BOARD_URL }}

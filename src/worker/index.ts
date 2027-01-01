@@ -16,6 +16,7 @@ const HEADERS = {
   "content-security-policy":
     "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; " +
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "strict-transport-security": "max-age=31536000",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-robots-tag": "noindex, nofollow",
@@ -35,6 +36,11 @@ function isCrossSite(request: Request, url: URL): boolean {
 
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  // wrangler dev serves plain http on localhost; everywhere else must be encrypted.
+  if (url.protocol === "http:" && url.hostname !== "localhost") {
+    url.protocol = "https:";
+    return Response.redirect(url.href, 308);
+  }
   const ip = request.headers.get("cf-connecting-ip");
   const isApi = url.pathname.startsWith("/api/");
 

@@ -15,7 +15,7 @@
     "test:e2e": "npm run build:client && playwright test",
     "check": "npm run typecheck && npm test && npm run test:e2e",
     "allow-my-ip": "./scripts/allow-my-ip.sh",
-    "deploy": "npm run build && ./scripts/allow-my-ip.sh && terraform -chdir=terraform init -input=false && terraform -chdir=terraform apply"
+    "deploy": "./scripts/check-up-to-date.sh && npm run build && ./scripts/allow-my-ip.sh && terraform -chdir=terraform init -input=false && terraform -chdir=terraform apply"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^6.0.1",
