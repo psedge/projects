@@ -9,11 +9,11 @@ import { useLive } from "./live";
 import { Lightbox, type Zoomed } from "./Lightbox";
 import { CardMeasurements } from "./Measurements";
 import { Pictures } from "./Pictures";
-import { useMyName } from "./me";
-import { Responses } from "./Responses";
+import { canEdit, useMyName } from "./me";
+import { byReaction, Responses } from "./Responses";
 import { Todos } from "./Todos";
 import { Editable, GrowingText, Icon, Linked, RoomPicker, Segmented } from "./parts";
-import { ago, fullDate, mediaUrl, prepareImage, type Draft } from "./util";
+import { ago, fullDate, mediaUrl, prepareImage, useStored, type Draft } from "./util";
 
 export type Change = <T extends { board: Board }>(optimistic: null, request: () => Promise<T>) => Promise<T | null>;
 
@@ -39,16 +39,43 @@ const Preview = ({ link }: { link: LinkPreview }) => (
 
 function CommentView({ cardId, comment, edit, onZoom, onDelete }: { cardId: string; comment: Comment; edit: EditThread; onZoom: (image: Image) => void; onDelete: () => void }) {
   const [sure, setSure] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const me = useMyName() || NOBODY;
+  const save = (next: (c: Comment) => Comment, request: () => Promise<never>) =>
+    void edit((t) => ({ entries: t.entries.map((e) => (e.kind === "comment" && e.id === comment.id ? next(e) : e)) }), request);
+  const empty = !draft?.trim() && !comment.images.length;
+  const reword = () => {
+    if (draft === null || empty) return;
+    const body = draft.trim();
+    setDraft(null);
+    if (body === comment.body) return;
+    const urls = findUrls(body);
+    save((c) => ({ ...c, body, edited: new Date().toISOString(), links: c.links.filter((l) => urls.includes(l.url)) }), () => api.editComment(cardId, comment.id, body) as Promise<never>);
+  };
   return (
     <div className="comment">
       <div className="comment-head">
         <strong>{comment.author}</strong>
         <time dateTime={comment.at} title={fullDate(comment.at)}>{ago(comment.at)}</time>
+        {comment.edited && <span className="edited" title={fullDate(comment.edited)}>edited</span>}
+        {canEdit(comment.author, me) && draft === null && <button className="text-button quiet" onClick={() => setDraft(comment.body)}>Edit</button>}
         <button className={sure ? "text-button danger" : "text-button quiet"} onBlur={() => setSure(false)} onClick={() => (sure ? onDelete() : setSure(true))}>
           {sure ? "Delete for good" : "Delete"}
         </button>
       </div>
-      {comment.body && <p className="comment-body"><Linked text={comment.body} /></p>}
+      {draft !== null ? (
+        <form className="comment-edit" onSubmit={(e) => { e.preventDefault(); reword(); }}>
+          <GrowingText autoFocus value={draft} maxLength={LIMITS.body} aria-label="Edit post"
+            onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") { e.stopPropagation(); setDraft(null); }
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); reword(); }
+            }} />
+          <button type="button" className="text-button" onClick={() => setDraft(null)}>Cancel</button>
+          <button type="submit" className="button primary" disabled={empty}>Save</button>
+        </form>
+      ) : comment.body && <p className="comment-body"><Linked text={comment.body} /></p>}
       {comment.images.length > 0 && (
         <div className="posted" data-count={Math.min(comment.images.length, 3)}>
           {comment.images.map((image) => (
@@ -60,7 +87,7 @@ function CommentView({ cardId, comment, edit, onZoom, onDelete }: { cardId: stri
       )}
       {comment.links.map((link) => <Preview key={link.url} link={link} />)}
       <Responses item={comment} label={`${comment.author}'s post`} path={`${cardId}/comments/${comment.id}`} render={(text) => <Linked text={text} />}
-        save={(next, request) => void edit((t) => ({ entries: t.entries.map((e) => (e.kind === "comment" && e.id === comment.id ? next(e) : e)) }), request)} />
+        save={save} />
     </div>
   );
 }
@@ -149,6 +176,9 @@ function Composer({ cardId, change, onPosted, onError, onSettings }: {
 
 const OFFLINE_POLL_MS = 5000;
 
+type Order = "oldest" | "newest" | "reactions";
+const marksOf = (e: Entry) => (e.kind === "comment" ? e : {});
+
 type Tab = "thread" | "mockups" | "mood" | "measure";
 
 export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRoom, onClose, onError, onSettings }: {
@@ -161,7 +191,9 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
   const [plan, setPlan] = useState<Plan | null>(null);
   const [tab, setTab] = useState<Tab>("thread");
   const panel = useRef<HTMLDivElement>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const posts = useRef<HTMLElement>(null);
+  const [stored, setOrder] = useStored("projects:thread-order", "oldest");
+  const order: Order = stored === "newest" || stored === "reactions" ? stored : "oldest";
   const saving = useRef(0);
   const room = board.rooms.find((r) => r.id === card.roomId)!;
 
@@ -237,6 +269,10 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
     <p className="moved"><span>{STATUS_LABEL[e.from]}</span> to <strong>{STATUS_LABEL[e.to]}</strong> <time dateTime={e.at} title={fullDate(e.at)}>{ago(e.at)}</time>{e.author && e.author !== NOBODY && <> by {e.author}</>}</p>
   ) : <CommentView cardId={card.id} comment={e} edit={editThread} onZoom={setZoomed} onDelete={() => void remove(e)} />;
 
+  const entries = thread?.entries ?? [];
+  const newest = order === "oldest" ? entries : entries.toReversed();
+  const sorted = order === "reactions" ? newest.toSorted((a, b) => byReaction(marksOf(a), marksOf(b))) : newest;
+
   const count = (label: string, n: number) => <>{label}{n > 0 && <span className="chip-count"> {n}</span>}</>;
   const tabs: { value: Tab; label: React.ReactNode }[] = [
     { value: "thread", label: count("Thread", card.comments) },
@@ -279,19 +315,24 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
             <Pictures key={tab} section={tab} cardId={card.id} plan={plan} change={change} edit={editPlan} onPlan={keepPlan} onZoom={setZoomed} onError={onError} />
           )}
 
-          {tab === "thread" && <><section className="thread" aria-label="Thread">
+          {tab === "thread" && <>
+          {card.comments > 1 && (
+            <div className="thread-sort"><Segmented<Order> label="Sort thread" value={order} onChange={setOrder}
+              options={[{ value: "oldest", label: "Oldest" }, { value: "newest", label: "Newest" }, { value: "reactions", label: "By reaction" }]} /></div>
+          )}
+          <section className="thread" aria-label="Thread" ref={posts}>
             {thread ? (
               <AnimatePresence initial={false}>
-                {thread.entries.map((e) => (
-                  <motion.div key={e.id} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="entry">{entry(e)}</motion.div>
+                {sorted.map((e) => (
+                  <motion.div key={e.id} data-entry={e.id} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="entry">{entry(e)}</motion.div>
                 ))}
               </AnimatePresence>
             ) : card.comments > 0 && <div className="thread-loading" aria-label="Loading thread" />}
-            <div ref={end} />
           </section>
           <Composer onSettings={onSettings} cardId={card.id} change={change} onError={onError} onPosted={(t) => {
             keepThread(t);
-            setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 260);
+            const made = t.entries.at(-1)!.id;
+            setTimeout(() => posts.current?.querySelector(`[data-entry="${made}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 260);
           }} /></>}
           <footer className="detail-foot">
             <span title={fullDate(card.createdAt)}>Added {ago(card.createdAt)}</span>

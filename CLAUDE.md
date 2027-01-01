@@ -51,6 +51,8 @@ If you see that error, another session has the browser. Don't kill it. Use the A
 | Tick a to-do | `click` the checkbox with its text |
 | Set your name | `click` "Settings" at the top right of the board, `fill` "My name" with `Claude`, press Enter. Do this first: a temporary browser profile starts without one |
 | Post in the thread | `fill` "Comment", then `click` "Post" |
+| Sort the thread | `click` the radio "Oldest", "Newest" or "By reaction". It shows once there are two posts |
+| Edit your own post | `hover` it, `click` "Edit", `fill` "Edit post", then `click` "Save" |
 | React to a post or picture | `click` its "heart", "star" or "thinking" button |
 | Comment on a post or picture | `fill` its "Comment on …" box, then `press_key` Enter |
 | Add a mock-up or mood picture | In that section, `upload_file` on the button "Add photos" |
@@ -107,6 +109,8 @@ React and comment the same way on a thread post (`comments/<id>`), a mock-up or 
 curl -s -X PATCH $BOARD/api/cards/1/comments/<id> -d '{"author": "Claude", "star": true}'
 curl -s $BOARD/api/cards/1/comments/<id>/replies -d '{"author": "Claude", "body": "Fits with 4 cm to spare."}'
 ```
+
+To fix your own words, `PATCH` the post (`comments/<id>`) or the comment under it (`…/replies/<id>`) with `{"body": "..."}`. Never reword someone else's.
 
 **Rooms have layouts too.** Each room in `/api/board` may have a `space`. A project whose plan has `space: null` follows its room, so read the room's instead. The first `PUT` to the card gives it its own copy, so start from the room's layout. `DELETE /api/cards/1/space` drops that copy. `PUT /api/rooms/<id>/space` changes every project that follows the room, so ask first.
 

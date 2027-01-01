@@ -24,6 +24,8 @@ The running conversation: notes, photos, links, and a line each time the card mo
 
 Upload photos, or paste a link to a pin or any web page to copy its picture. Paste a public Pinterest board to see its latest pins (about 25) and choose which to keep.
 
+Sort a thread by oldest, newest or reaction, and edit what you wrote.
+
 React to pictures with a heart, a star or a thought bubble, comment on them, then filter or sort by reaction.
 
 ![A mood board](docs/screenshots/mood-board.jpg)
@@ -32,7 +34,7 @@ React to pictures with a heart, a star or a thought bubble, comment on them, the
 
 Type in the size of the room and what goes in it, then drag things around in 3D. Pick something to see its gap to each wall. Everything is in centimetres.
 
-Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up.
+Blocks can be drawers, bookshelves, cushions, doors, windows, a ring lamp, a bicycle, pegboards, rolled mats or a wall sofa bed that switches between hanging, sofa and bed, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up.
 
 Every change can be undone and redone until the page is reloaded, including changes made on another device. Lock positions to stop things being moved by accident, and turn the labels off for a clear view.
 

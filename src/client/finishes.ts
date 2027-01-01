@@ -2,7 +2,7 @@ import { CanvasTexture, Color, MeshLambertMaterial, RepeatWrapping, SRGBColorSpa
 import type { Finish, Tint } from "../shared/types";
 
 export const TINT: Record<Tint, string> = {
-  white: "#f4f2ed", cream: "#e6dcc8", charcoal: "#44484a",
+  white: "#f4f2ed", cream: "#e6dcc8", charcoal: "#44484a", orange: "#e8772e",
   ochre: "#d3ab5c", clay: "#c98268", rose: "#cf929b", lilac: "#a593c4", denim: "#6480ae",
   sky: "#8fb6cc", teal: "#55969a", fern: "#68997a", sage: "#a9bb97", putty: "#b1a99b",
 };

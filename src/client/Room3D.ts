@@ -1,6 +1,6 @@
 import {
   BoxGeometry, BufferGeometry, Color, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group, HemisphereLight, LineBasicMaterial,
-  LineSegments, Mesh, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
+  LineSegments, Mesh, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from "three";
 import type { Block, Space, Surface } from "../shared/types";
 import { material } from "./finishes";
@@ -246,6 +246,11 @@ export class Room3D {
       const wall = o.userData.wall as Mesh | undefined;
       if (wall) o.visible = new Vector3(0, 0, 1).applyQuaternion(wall.quaternion).dot(this.camera.position.clone().sub(wall.position)) > 0;
     }
+    for (const holder of this.meshes.values()) holder.traverse((o) => {
+      if (!o.userData.onWall) return;
+      const facing = new Vector3(0, 0, 1).applyQuaternion(o.getWorldQuaternion(new Quaternion()));
+      o.visible = facing.dot(this.camera.position.clone().sub(o.getWorldPosition(new Vector3()))) > 0;
+    });
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -296,7 +301,7 @@ export class Room3D {
       moved = 0;
       tapped = null;
       aim(e);
-      const hit = ray.intersectObjects([...this.meshes.values()], true).find((x) => !(x.object instanceof LineSegments));
+      const hit = ray.intersectObjects([...this.meshes.values()], true).find((x) => x.object.visible && !(x.object instanceof LineSegments));
       let owner: Object3D | null = hit?.object ?? null;
       while (owner && !owner.userData.id) owner = owner.parent;
       const block = owner && this.space!.blocks.find((b) => b.id === owner.userData.id);

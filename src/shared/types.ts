@@ -82,6 +82,8 @@ export interface Reply {
   at: string;
   author: string;
   body: string;
+  /** When it was last reworded. */
+  edited?: string;
 }
 
 /** Anything people can react to and comment on. */
@@ -97,6 +99,8 @@ export interface Comment extends Respondable {
   at: string;
   author: string;
   body: string;
+  /** When it was last reworded. */
+  edited?: string;
   images: Image[];
   links: LinkPreview[];
 }
@@ -132,11 +136,21 @@ export interface Todo {
 /** Mock-ups are pictures of the whole room, made or generated. Pictures in the thread are not mock-ups. */
 export type Section = "mockups" | "mood";
 
-export const TINTS = ["white", "cream", "charcoal", ...PAINTS] as const;
+export const TINTS = ["white", "cream", "charcoal", "orange", ...PAINTS] as const;
 export type Tint = (typeof TINTS)[number];
 
-export const SHAPES = ["box", "drawers", "shelves", "cushion"] as const;
+export const SHAPES = ["box", "drawers", "shelves", "cushion", "sofabed", "door", "window", "ring", "bike", "pegboard", "roll"] as const;
 export type Shape = (typeof SHAPES)[number];
+
+/** A wall-hung sofa bed: out of the way, folded to sit on, or flat on the floor. */
+export const STAGES = ["wall", "sofa", "bed"] as const;
+export type Stage = (typeof STAGES)[number];
+/** Sizes for a 135 x 200 mattress on a 180 rail. The hanging height allows for the rail near the ceiling. */
+const STAGE_SIZE: Record<Stage, { width: number; depth: number; height: number; up: number }> = {
+  wall: { width: 180, depth: 16, height: 200, up: 15 },
+  sofa: { width: 180, depth: 74, height: 79, up: 0 },
+  bed: { width: 135, depth: 200, height: 12, up: 0 },
+};
 
 export const FINISHES = [
   "plain", "plaster", "oak", "walnut", "parquet", "linen", "jute", "metro", "square", "zellige", "checker", "terrazzo",
@@ -165,6 +179,10 @@ export interface Block {
   open: number;
   /** Shelves: show books on them. */
   filled: boolean;
+  /** Sofa bed: how it is set up. */
+  stage: Stage;
+  /** Door: hinged on the right, seen from inside the room. */
+  flip: boolean;
   width: number;
   depth: number;
   height: number;
@@ -186,13 +204,28 @@ export interface Space {
 }
 
 /** Rooms saved before finishes existed lack the newer fields. */
-export const BLOCK_DEFAULTS = { shape: "box", finish: "plain", turn: 0, parts: 2, margin: 5, open: 0, filled: true } as const;
+export const BLOCK_DEFAULTS = { shape: "box", finish: "plain", turn: 0, parts: 2, margin: 5, open: 0, filled: true, stage: "sofa", flip: false } as const;
 export const SPACE_DEFAULTS: { walls: Surface; floor: Surface } = {
   walls: { finish: "plain", tint: "white" }, floor: { finish: "oak", tint: "white" },
 };
 export const upgradeSpace = (space: Space): Space => ({
   ...SPACE_DEFAULTS, locked: false, ...space, blocks: space.blocks.map((b) => ({ ...BLOCK_DEFAULTS, ...b })),
 });
+
+/** Sets up a sofa bed another way, keeping its back to the same bit of wall. */
+export function setStage(b: Block, stage: Stage): Block {
+  const size = STAGE_SIZE[stage];
+  const sideways = b.turn % 180 !== 0;
+  const width = sideways ? size.depth : size.width;
+  const depth = sideways ? size.width : size.depth;
+  const along = (at: number, old: number, now: number) => Math.max(0, at + (old - now) / 2);
+  const far = (at: number, old: number, now: number) => Math.max(0, at + old - now);
+  return {
+    ...b, stage, width, depth, height: size.height, up: size.up,
+    left: sideways ? (b.turn === 270 ? far(b.left, b.width, width) : b.left) : along(b.left, b.width, width),
+    back: sideways ? along(b.back, b.depth, depth) : b.turn === 180 ? far(b.back, b.depth, depth) : b.back,
+  };
+}
 
 export interface Plan {
   mockups: Picture[];

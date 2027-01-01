@@ -441,3 +441,71 @@ test("a new version waits for an open card to close", async ({ page }) => {
   await reloaded;
   await expect(page.getByText("There's a new version.")).toHaveCount(0);
 });
+
+test("measurements: a wall sofa bed switches between hanging, sofa and bed", async ({ page }) => {
+  await openNew(page, "Guest bed");
+  await page.getByRole("radio", { name: "Measurements" }).click();
+  await page.getByRole("button", { name: "Add something" }).click();
+  await page.getByLabel("Shape").selectOption("sofabed");
+  const bed = page.locator(".block");
+  await expect(bed.getByLabel("Depth, cm")).toHaveValue("74");
+  // From unselected, so the first click has to both select it and switch it.
+  await page.getByRole("button", { name: "Add something" }).click();
+  await page.getByRole("button", { name: "On the wall" }).click();
+  await expect(page.getByRole("button", { name: "On the wall" })).toHaveAttribute("aria-pressed", "true");
+  await expect(bed.first().getByLabel("Depth, cm")).toHaveValue("16");
+  await page.getByRole("button", { name: "Bed", exact: true }).click();
+  await expect(bed.first().getByLabel("Width, cm")).toHaveValue("135");
+  await expect(bed.first().getByLabel("Depth, cm")).toHaveValue("200");
+  await page.getByRole("button", { name: "Lock positions" }).click();
+  await expect(page.getByRole("button", { name: "Sofa", exact: true })).toBeDisabled();
+});
+
+test("thread: sort by newest and by reaction, and edit your own posts", async ({ page }) => {
+  await openNew(page, "Sorting");
+  const id = new URL(page.url()).searchParams.get("card")!.replace("HOME-", "");
+  const say = (author: string, body: string) => page.request.post(`/api/cards/${id}/comments`, { data: { author, body } });
+  const thread = (await (await say("Robin", "First http://localhost:8798/basin")).json()).thread;
+  await page.request.post(`/api/cards/${id}/comments/${thread.entries[0].id}/replies`, { data: { author: "Someone", body: "Nice won" } });
+  await page.request.patch(`/api/cards/${id}/comments/${thread.entries[0].id}`, { data: { author: "Robin", heart: true } });
+  await say("Someone", "Second");
+  await say("Robin", "Third");
+  await page.reload();
+  const posts = page.locator(".comment");
+  await expect(posts.nth(2)).toContainText("Third");
+  await page.getByRole("radio", { name: "Newest" }).click();
+  await expect(posts.first()).toContainText("Third");
+  await page.getByRole("radio", { name: "By reaction" }).click();
+  await expect(posts.first()).toContainText("First");
+  await expect(posts.nth(1)).toContainText("Third");
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "By reaction" })).toBeChecked(); // Remembered.
+
+  // Nobody is signed in here, so only unsigned words can be changed.
+  await expect(posts.getByRole("button", { name: "Edit", exact: true })).toHaveCount(1);
+  const mine = posts.filter({ hasText: "Second" });
+  await mine.hover();
+  await mine.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Edit post").fill("Scrap this");
+  await page.keyboard.press("Escape");
+  await expect(mine).toContainText("Second");
+  await mine.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Edit post").fill("Second, with a link http://localhost:8798/basin");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/edit-post.png` });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const after = posts.filter({ hasText: "Second, with a link" });
+  await expect(after.locator(".preview")).toBeVisible();
+  await expect(after.locator(".edited")).toBeVisible();
+
+  await posts.first().getByText("Nice won").hover();
+  await page.getByRole("button", { name: "Edit comment: Nice won" }).click();
+  await page.getByLabel("Edit comment", { exact: true }).fill("Nice one");
+  await page.keyboard.press("Enter");
+  await expect(posts.first()).toContainText("Nice one edited");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/thread-sorted.png` });
+  await page.reload();
+  await expect(posts.first()).toContainText("Nice one edited");
+  await expect(after).toBeVisible();
+});

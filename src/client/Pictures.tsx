@@ -5,7 +5,7 @@ import { api } from "./api";
 import type { Change, EditPlan } from "./Detail";
 import type { Zoomed } from "./Lightbox";
 import { Icon, Linked, Segmented } from "./parts";
-import { Responses } from "./Responses";
+import { byReaction, Responses } from "./Responses";
 import { mediaUrl, prepareImage } from "./util";
 
 type Props = {
@@ -14,14 +14,6 @@ type Props = {
 };
 
 type Order = "newest" | "reactions";
-/** Most hearts first, then most stars, then most thinking. */
-const byReaction = (a: Picture, b: Picture) => {
-  for (const r of REACTIONS) {
-    const more = (b.marks?.[r]?.length ?? 0) - (a.marks?.[r]?.length ?? 0);
-    if (more) return more;
-  }
-  return 0;
-};
 
 /** The mock-ups gallery and the mood board: the same wall of pictures, filled differently. Neither includes the thread. */
 export function Pictures({ cardId, plan, section, change, edit, onPlan, onZoom, onError }: Props) {

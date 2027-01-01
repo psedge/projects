@@ -1,9 +1,9 @@
 import {
-  BoxGeometry, Color, EdgesGeometry, Group, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshLambertMaterial,
-  SphereGeometry, type BufferGeometry, type Material,
+  BoxGeometry, BufferGeometry, Color, CylinderGeometry, EdgesGeometry, Group, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshLambertMaterial,
+  SphereGeometry, TorusGeometry, Vector3, type Material,
 } from "three";
 import type { Block } from "../shared/types";
-import { isWood, material, random } from "./finishes";
+import { isWood, material, random, TINT } from "./finishes";
 
 const BOARD = 2.2;
 const BOOKS = ["#8c4a3b", "#39534f", "#c9a25d", "#4c5874", "#e5dccb", "#a9764f", "#71806a", "#d8cfc0", "#2f3437", "#b9a58c", "#efe9dd", "#7d8c96"];
@@ -24,17 +24,17 @@ export function slab(width: number, height: number, depth: number, grain = false
 }
 
 /** A plump rectangle: flat enough to sit on, soft at every edge. */
-function pillow(width: number, height: number, depth: number): BufferGeometry {
+function pillow(width: number, height: number, depth: number, round = 0.3): BufferGeometry {
   const geometry = new SphereGeometry(1, 72, 36);
   const at = geometry.attributes.position!;
   const uv = geometry.attributes.uv!;
-  const soft = (n: number, power: number) => Math.sign(n) * Math.abs(n) ** power;
+  const soft = (n: number, power: number) => (Math.abs(n) < 1e-6 ? 0 : Math.sign(n) * Math.abs(n) ** power);
   for (let i = 0; i < at.count; i++) {
     const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
     const ring = Math.hypot(x, z) || 1;
     const out = ring ** 0.34;
-    const px = soft(x / ring, 0.3) * out * (width / 2);
-    const pz = soft(z / ring, 0.3) * out * (depth / 2);
+    const px = soft(x / ring, round) * out * (width / 2);
+    const pz = soft(z / ring, round) * out * (depth / 2);
     at.setXYZ(i, px, soft(y, 0.62) * (height / 2), pz);
     uv.setXY(i, px, pz + y * height);
   }
@@ -54,11 +54,21 @@ export function build(b: Block): Group {
   const line = new LineBasicMaterial({ color: "#3a2f26", transparent: true, opacity: 0.22 });
 
   const add = (width: number, height: number, depth: number, x: number, y: number, z: number, look: Material = skin) => {
-    if (width <= 0 || height <= 0 || depth <= 0) return;
+    if (width <= 0 || height <= 0 || depth <= 0) return null;
     const mesh = new Mesh(slab(width, height, depth, isWood(b.finish), isWood(b.finish) ? group.children.length * 37 : 0), look);
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.add(new LineSegments(new EdgesGeometry(mesh.geometry), line));
+    group.add(mesh);
+    return mesh;
+  };
+  /** Doors and windows vanish with their wall when it is seen from behind. */
+  const onWall = (mesh: Mesh | null) => { if (mesh) mesh.userData.onWall = true; };
+  const soft = (width: number, height: number, depth: number, x: number, y: number, z: number, tilt = 0) => {
+    const mesh = new Mesh(pillow(width, height, depth, 0.1), skin);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = tilt;
+    mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   };
 
@@ -66,6 +76,110 @@ export function build(b: Block): Group {
     const mesh = new Mesh(pillow(w, h, d), skin);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
+  } else if (b.shape === "sofabed") {
+    const thick = 12;
+    if (b.stage === "bed") soft(w, h, d, 0, 0, 0);
+    else {
+      const pine = material("oak", "white", true);
+      const wide = w * 0.75;
+      const rail = new Mesh(new CylinderGeometry(2.2, 2.2, w, 20), pine);
+      rail.rotation.z = Math.PI / 2;
+      rail.position.set(0, h / 2 - 2.2, -d / 2 + 9);
+      rail.castShadow = true;
+      group.add(rail);
+      for (const side of [-1, 1]) {
+        const peg = new Mesh(new CylinderGeometry(4, 4, 11, 24), pine);
+        peg.rotation.x = Math.PI / 2;
+        peg.position.set(side * (w / 2 - 12), h / 2 - 6, -d / 2 + 5.5);
+        peg.castShadow = true;
+        group.add(peg);
+      }
+      if (b.stage === "wall") soft(wide, thick, h - 4, 0, -2, -d / 2 + 8, Math.PI / 2);
+      else {
+        // Folded double to sit on, with the rest leaning up to the rail.
+        const seat = Math.min(26, h * 0.4);
+        for (const layer of [0, 1]) soft(wide, seat / 2 + 1, d - 4, 0, -h / 2 + seat * (0.25 + layer * 0.5), 2);
+        const rise = h - seat * 0.7;
+        const lean = 14;
+        soft(wide, thick, Math.hypot(rise, lean), 0, h / 2 - rise / 2 - 1, -d / 2 + 8 + lean / 2, Math.PI / 2 - Math.atan2(lean, rise));
+      }
+    }
+  } else if (b.shape === "door") {
+    const frame = 5;
+    const face = -d / 2;
+    onWall(add(w - frame * 2, h - frame, 2, 0, -frame / 2, face + 1));
+    onWall(add(frame, h, d, -w / 2 + frame / 2, 0, 0));
+    onWall(add(frame, h, d, w / 2 - frame / 2, 0, 0));
+    onWall(add(w - frame * 2, frame, d, 0, h / 2 - frame / 2, 0));
+    const hinge = b.flip ? 1 : -1;
+    onWall(add(10, 2, 3, -hinge * (w / 2 - frame - 9), -h / 2 + 100, face + 3.5, new MeshLambertMaterial({ color: "#55585a" })));
+    // The floor it sweeps, so nothing gets planned there.
+    const steps = 32;
+    const arc = Array.from({ length: steps + 1 }, (_, i) => {
+      const a = (i / steps) * (Math.PI / 2);
+      return new Vector3(hinge * (w / 2 - Math.cos(a) * w), -h / 2 + 0.6, face + Math.sin(a) * w);
+    });
+    const sweep = new BufferGeometry().setFromPoints([...arc.slice(1).flatMap((p, i) => [arc[i]!, p]), arc[steps]!, new Vector3((hinge * w) / 2, -h / 2 + 0.6, face)]);
+    group.add(new LineSegments(sweep, new LineBasicMaterial({ color: "#3a2f26", transparent: true, opacity: 0.6 })));
+  } else if (b.shape === "window") {
+    const frame = 5;
+    const face = -d / 2;
+    const glass = new MeshLambertMaterial({ color: "#c4dbe6", emissive: "#8fb0c0", emissiveIntensity: 0.25 });
+    onWall(add(w - frame * 2, h - frame * 2, 1, 0, 0, face + 0.6, glass));
+    for (const side of [-1, 1]) {
+      onWall(add(frame, h, 4, side * (w / 2 - frame / 2), 0, face + 2));
+      onWall(add(w - frame * 2, frame, 4, 0, side * (h / 2 - frame / 2), face + 2));
+    }
+    onWall(add(frame, h - frame * 2, 4, 0, 0, face + 2));
+    onWall(add(w, 3, d, 0, -h / 2 + 1.5, 0)); // Its depth is how far the sill comes in.
+  } else if (b.shape === "bike") {
+    // Seen from the side: its length is the width, and the handlebars set the depth.
+    const dark = new MeshLambertMaterial({ color: "#2b2d2f" });
+    const at = (x: number, y: number, z = 0) => new Vector3((x * w) / 178, (y * h) / 105 - h / 2, z);
+    const tube = (from: Vector3, to: Vector3, radius: number, look: Material = skin) => {
+      const mesh = new Mesh(new CylinderGeometry(radius, radius, from.distanceTo(to), 14), look);
+      mesh.position.copy(from).lerp(to, 0.5);
+      mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), to.clone().sub(from).normalize());
+      mesh.castShadow = true;
+      group.add(mesh);
+    };
+    const [rear, front, crank, seat, head] = [at(-55, 34), at(55, 34), at(-10, 29), at(-25, 82), at(37, 82)];
+    for (const hub of [rear, front]) {
+      const wheel = new Mesh(new TorusGeometry(32, 2, 12, 56), dark);
+      wheel.scale.set(w / 178, h / 105, 1);
+      wheel.position.copy(hub);
+      wheel.castShadow = true;
+      group.add(wheel);
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 8;
+        const spoke = new Vector3((Math.cos(a) * 31 * w) / 178, (Math.sin(a) * 31 * h) / 105, 0);
+        tube(hub.clone().sub(spoke), hub.clone().add(spoke), 0.2, dark);
+      }
+    }
+    for (const [from, to] of [[crank, seat], [crank, head], [seat, head], [rear, crank], [rear, seat], [front, head]] as const) tube(from, to, 1.7);
+    tube(seat, at(-28, 94), 1.3, dark);
+    add((26 * w) / 178, 4, Math.min(14, d), (-29 * w) / 178, (96 * h) / 105 - h / 2, 0, dark);
+    tube(head, at(35, 102), 1.4, dark);
+    tube(at(37, 103, -d / 2), at(37, 103, d / 2), 1.4, dark);
+    tube(at(-10, 29, -Math.min(18, d / 2)), at(-10, 29, Math.min(18, d / 2)), 1.6, dark);
+  } else if (b.shape === "pegboard") {
+    add(w, h, d, 0, 0, 0);
+    const step = 5;
+    const [across, down] = [Math.floor((w - 4) / step), Math.floor((h - 4) / step)];
+    const holes = new InstancedMesh(new CylinderGeometry(0.5, 0.5, 0.2, 8).rotateX(Math.PI / 2), new MeshLambertMaterial({ color: "#3a3a36" }), across * down);
+    for (let i = 0; i < across * down; i++) holes.setMatrixAt(i, new Matrix4().setPosition(((i % across) - (across - 1) / 2) * step, (Math.floor(i / across) - (down - 1) / 2) * step, d / 2 + 0.05));
+    group.add(holes);
+  } else if (b.shape === "roll") {
+    const mat = new Mesh(new CylinderGeometry(0.5, 0.5, 1, 32), skin);
+    mat.rotation.z = Math.PI / 2;
+    mat.scale.set(h, w, d);
+    mat.castShadow = mat.receiveShadow = true;
+    group.add(mat);
+  } else if (b.shape === "ring") {
+    const tube = Math.min(d, w / 2, h / 2) / 2;
+    const glow = new Mesh(new TorusGeometry(1, tube / (w / 2 - tube), 24, 72), new MeshLambertMaterial({ color: TINT[b.paint], emissive: TINT[b.paint], emissiveIntensity: 0.45 }));
+    glow.scale.set(w / 2 - tube, h / 2 - tube, w / 2 - tube);
+    group.add(glow);
   } else if (b.shape === "drawers") {
     const count = Math.max(1, b.parts);
     const front = 2;
