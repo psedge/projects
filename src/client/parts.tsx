@@ -13,11 +13,14 @@ const PATHS = {
   moon: "M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z",
   arrow: "M7 17L17 7M9 7h8v8",
   settings: "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  heart: "M12 20S4 15 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15 12 20 12 20z",
+  star: "M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z",
+  thinking: "M8 15.5a4 4 0 0 1-.8-7.9 5.2 5.2 0 0 1 9.8-.5 4.25 4.25 0 0 1 .2 8.4zM7.6 18.1a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zM4.2 20.6h.01",
   check: "M5 12.5l4.5 4.5L19 7.5",
 } as const;
 
-export const Icon = ({ name, size = 18 }: { name: keyof typeof PATHS; size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+export const Icon = ({ name, size = 18, filled }: { name: keyof typeof PATHS; size?: number; filled?: boolean }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8"
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 );
 

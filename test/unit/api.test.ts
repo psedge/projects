@@ -342,3 +342,33 @@ describe("link previews", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("live updates", () => {
+  const connect = (headers: Record<string, string> = {}) =>
+    worker.fetch(`${ORIGIN}/api/live`, { headers: { "cf-connecting-ip": "127.0.0.1", upgrade: "websocket", origin: ORIGIN, ...headers } });
+
+  it("tells open pages which card changed, and who changed it", async () => {
+    const response = await connect();
+    expect(response.status).toBe(101);
+    const socket = response.webSocket!;
+    const heard: string[] = [];
+    socket.addEventListener("message", (e) => heard.push(e.data as string));
+    socket.accept();
+    const { id } = await add("Lamp");
+    await ok(call("PATCH", `/api/cards/${id}`, { title: "Big lamp" }, { "x-client": "page-1" }));
+    await call("PATCH", `/api/cards/${id}`, { points: 4 }); // Refused, so nothing to tell.
+    await call("GET", `/api/cards/${id}/plan`);
+    await vi.waitFor(() => expect(heard.length).toBe(2));
+    expect(heard.map((m) => JSON.parse(m))).toEqual([{ card: null, from: "" }, { card: id, from: "page-1" }]);
+    socket.send("ping");
+    await vi.waitFor(() => expect(heard[2]).toBe("pong"));
+    socket.close();
+  });
+
+  it("refuses other websites, outside addresses and plain requests", async () => {
+    expect((await connect({ origin: "https://evil.example" })).status).toBe(403);
+    expect((await connect({ "cf-connecting-ip": "203.0.113.9" })).status).toBe(403);
+    expect((await call("GET", "/api/live", undefined, { origin: ORIGIN })).status).toBe(426);
+    expect((await call("GET", "/api/live")).status).toBe(403);
+  });
+});

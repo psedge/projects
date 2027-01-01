@@ -33,7 +33,14 @@ resource "cloudflare_workers_script" "app" {
     { type = "assets", name = "ASSETS" },
     { type = "plain_text", name = "ALLOWED_IPS", text = join(",", concat(var.home_ips, var.extra_ips)) },
     { type = "r2_bucket", name = "BUCKET", bucket_name = cloudflare_r2_bucket.db.name },
+    { type = "durable_object_namespace", name = "LIVE", class_name = "Live" },
   ]
+
+  # Creates the object that relays live updates. It stores nothing.
+  migrations = {
+    new_tag            = "v1"
+    new_sqlite_classes = ["Live"]
+  }
 
   observability = {
     enabled = true

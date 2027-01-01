@@ -211,3 +211,80 @@ test("two devices with different names react and comment on a post", async ({ pa
   await expect(post).not.toContainText("Brass please");
   await other.context().close();
 });
+
+test("changes stream to other devices, and survive a lost connection", async ({ page, browser }) => {
+  await page.goto("/");
+  const other = await (await browser.newContext()).newPage();
+  // Lets the test cut the line, and count tries to get back.
+  let tries = 0;
+  let down = false;
+  let cut = async () => {};
+  await other.routeWebSocket("**/api/live", (ws) => {
+    tries++;
+    if (down) return void ws.close();
+    const server = ws.connectToServer();
+    cut = async () => { await server.close(); await ws.close(); };
+  });
+  await other.goto("/");
+  await expect.poll(() => tries).toBe(1);
+  await other.waitForTimeout(500);
+
+  const quick = { timeout: 2000 }; // Well under the backup timers.
+  const { id } = await (await page.request.post("/api/cards", { data: { title: "Streamed", roomId: "kitchen", points: 3 } })).json();
+  const theirs = other.locator("[data-card]", { hasText: "Streamed" });
+  await expect(theirs).toBeVisible(quick);
+  await page.request.post(`/api/cards/${id}/move`, { data: { status: "doing" } });
+  await expect(other.locator('[data-column="doing"]')).toContainText("Streamed", quick);
+  await expect(theirs).toHaveCount(1); // The old place fades out first.
+  await theirs.click();
+  await page.request.post(`/api/cards/${id}/todos`, { data: { text: "Buy flex" } });
+  await expect(other.getByRole("checkbox", { name: "Buy flex" })).toBeVisible(quick);
+
+  down = true;
+  await cut();
+  await expect.poll(() => tries, { timeout: 9000 }).toBeGreaterThan(2); // Keeps trying.
+  await page.request.post(`/api/cards/${id}/todos`, { data: { text: "Find the fuse" } });
+  down = false;
+  await expect(other.getByRole("checkbox", { name: "Find the fuse" })).toBeVisible({ timeout: 12000 });
+  const before = tries;
+  await other.waitForTimeout(1500);
+  expect(tries).toBe(before); // Settled again.
+  await page.request.post(`/api/cards/${id}/todos`, { data: { text: "Hang it" } });
+  await expect(other.getByRole("checkbox", { name: "Hang it" })).toBeVisible(quick);
+  await other.context().close();
+});
+
+test("a new version is found on coming back to the page, and loads by itself", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForTimeout(500);
+  await page.route("/", async (route) => {
+    if (route.request().isNavigationRequest()) return route.continue();
+    await route.fulfill({ contentType: "text/html", body: '<script src="/assets/index-NEW.js"></script>' });
+  });
+  const reloaded = page.waitForEvent("load", { timeout: 9000 });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await reloaded;
+});
+
+test("a new version waits for an open card to close", async ({ page }) => {
+  let cut = async () => {};
+  await page.routeWebSocket("**/api/live", (ws) => {
+    const server = ws.connectToServer();
+    cut = async () => { await server.close(); await ws.close(); };
+  });
+  await openNew(page, "Versions");
+  await page.getByLabel("Comment", { exact: true }).fill("Half a thought");
+  await page.waitForTimeout(500);
+  await page.route("/", async (route) => {
+    if (route.request().isNavigationRequest()) return route.continue();
+    await route.fulfill({ contentType: "text/html", body: '<script src="/assets/index-NEW.js"></script>' });
+  });
+  await cut();
+  await expect(page.getByText("There's a new version.")).toBeVisible({ timeout: 9000 });
+  await page.waitForTimeout(2000);
+  await expect(page.getByLabel("Comment", { exact: true })).toHaveValue("Half a thought");
+  const reloaded = page.waitForEvent("load");
+  await page.keyboard.press("Escape");
+  await reloaded;
+  await expect(page.getByText("There's a new version.")).toHaveCount(0);
+});

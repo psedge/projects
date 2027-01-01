@@ -7,6 +7,7 @@ A kanban board for jobs around the house: what's an idea, what's ready to start,
 - **Cards** belong to a room and carry an effort score (1, 2, 3, 5, 8 or 13). Sort by your own order, room or effort, filter by room, or search.
 - **Blocked** cards show what they are waiting on.
 - **Names** are set per device, under Settings at the top right. They appear on comments, reactions and moves.
+- **Live updates:** changes appear on every open device straight away.
 - Works on a phone (hold a card to drag it), in dark mode, and from the keyboard.
 
 Each card has a to-do list, with its progress shown on the board, and opens into four parts.
@@ -23,7 +24,7 @@ Notes, photos and links. Link previews are snapshots: the title, description, pr
 
 Upload photos, or paste a link to a pin or any web page to copy its picture. Paste a public Pinterest board to see its latest pins (about 25) and choose which to keep.
 
-React to pictures with ❤️, ⭐ or 🤔, comment on them, then filter or sort by reaction.
+React to pictures with a heart, a star or a thought bubble, comment on them, then filter or sort by reaction.
 
 ![A mood board](docs/screenshots/mood-board.jpg)
 
@@ -31,7 +32,7 @@ React to pictures with ❤️, ⭐ or 🤔, comment on them, then filter or sort
 
 Type in the size of the room and what goes in it, then drag things around in 3D. Pick something to see its gap to each wall. Everything is in centimetres.
 
-Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up, and an open card picks up changes made elsewhere within a few seconds.
+Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up,.
 
 ![A kitchen laid out in 3D](docs/screenshots/measurements.jpg)
 
@@ -61,6 +62,8 @@ db/threads/<card>.json   one thread per card
 db/plans/<card>.json     mock-ups, mood board, measurements and to-dos
 media/<card>/<file>      mock-ups and captured preview pictures
 ```
+
+After each change, a Durable Object tells every open page which card it was, over a WebSocket, and the pages fetch the new version. It stores nothing and sleeps when idle. A page that loses its connection keeps trying, waiting longer each time up to 30 seconds, and checks every few seconds by itself until it is back. When it reconnects, it catches up. Pages also look for a new version of the app every five minutes, and load it once there is nothing open to interrupt.
 
 Writes only succeed if the file has not changed since it was read, and retry otherwise, so two people editing at once don't overwrite each other.
 
@@ -100,7 +103,7 @@ Terraform state stays on your machine, in `terraform/`. It and your `.tfvars` fi
 
 ### Free plan limits
 
-Workers allows 100,000 requests a day. An open tab checks for changes every 20 seconds, which is about 4,300 a day if left open. An open card checks every 4 seconds, which is about 1,800 an hour while you are looking at it. R2 includes 10 GB of storage, and pictures are shrunk before upload.
+Workers allows 100,000 requests a day. Durable Objects allow another 100,000. A connected tab checks for missed changes once a minute, which is about 1,400 requests a day if left in view, or three times that with a card open. R2 includes 10 GB of storage, and pictures are shrunk before upload.
 
 ## Develop
 

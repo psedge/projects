@@ -4,6 +4,7 @@ import { PAINTS, type Board, type Card, type Status } from "../shared/types";
 import { api, type CardInput, type CardPatch } from "./api";
 import { BoardView, type Sort } from "./BoardView";
 import { Detail } from "./Detail";
+import { onNewVersion } from "./live";
 import { useMyName } from "./me";
 import { Settings } from "./Settings";
 import { Editable, Icon, Segmented, Toasts } from "./parts";
@@ -86,7 +87,7 @@ export function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
   }, []);
 
-  const { board, failed, refresh, change, paused } = useBoard(toast);
+  const { board, failed, refresh, change, paused, pending } = useBoard(toast);
   const theme = useTheme();
   const [sort, setSort] = useStored("projects:sort", "manual") as [Sort, (s: Sort) => void];
   const [filter, setFilter] = useState<string | null>(null);
@@ -97,6 +98,7 @@ export function App() {
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const name = useMyName();
+  const [outdated, setOutdated] = useState(false);
   const search = useRef<HTMLInputElement>(null);
 
   const open = useCallback((id: string | null) => {
@@ -120,6 +122,14 @@ export function App() {
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [openId]);
+
+  useEffect(() => onNewVersion(() => setOutdated(true)), []);
+  useEffect(() => {
+    // Load the new version by itself, but only when there is nothing on screen to lose.
+    if (!outdated || openId || adding || editingRooms || settings || query || filter) return;
+    const timer = setInterval(() => { if (!pending.current && !paused.current && !isTyping()) location.reload(); }, 1500);
+    return () => clearInterval(timer);
+  }, [outdated, openId, adding, editingRooms, settings, query, filter]);
 
   const visible = useMemo(() => {
     if (!board) return [];
@@ -205,6 +215,7 @@ export function App() {
         )}
       </AnimatePresence>
       {settings && <Settings onClose={() => setSettings(false)} />}
+      {outdated && <div className="outdated" role="status">There's a new version. <button onClick={() => location.reload()}>Reload</button></div>}
       <Toasts items={toasts} />
     </div>
   );

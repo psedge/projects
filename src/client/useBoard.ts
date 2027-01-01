@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Board, Card, Status } from "../shared/types";
 import { api } from "./api";
+import { useLive } from "./live";
 
-const POLL_MS = 20_000;
+const OFFLINE_POLL_MS = 15_000;
 
 /**
  * Holds the board. Changes show at once, then go to the server one at a time.
@@ -18,33 +19,32 @@ export function useBoard(onError: (message: string) => void) {
   const report = useRef(onError);
   report.current = onError;
 
-  const refresh = useCallback(async () => {
-    if (pending.current || paused.current) return;
+  const asked = useRef(0);
+  /** Resolves to false when the answer could not be used, because something here was changing. */
+  const refresh = useCallback(async (): Promise<boolean> => {
+    if (pending.current || paused.current) return false;
+    const turn = ++asked.current;
     try {
       const next = await api.board();
-      if (next && !pending.current && !paused.current) setBoard(next);
       setFailed(null);
+      if (turn !== asked.current) return true; // A newer request will answer instead.
+      if (pending.current || paused.current) return false;
+      if (next) { next.keep(); setBoard(next.board); }
     } catch (error) {
       setFailed((error as Error).message);
     }
+    return true;
   }, []);
 
-  useEffect(() => {
-    void refresh();
-    const tick = () => { if (document.visibilityState === "visible") void refresh(); };
-    const timer = setInterval(tick, POLL_MS);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useLive(() => true, refresh, OFFLINE_POLL_MS);
 
   /** Applies a change locally, then runs the request. Resolves to null if it failed. */
   const change = useCallback(async <T extends { board: Board }>(
     optimistic: ((board: Board) => Board) | null, request: () => Promise<T>,
   ): Promise<T | null> => {
     pending.current++;
+    asked.current++; // Anything already being fetched is now out of date.
     if (optimistic) setBoard((b) => b && optimistic(b));
     const run = queue.current.then(request);
     queue.current = run.catch(() => {});
@@ -62,7 +62,7 @@ export function useBoard(onError: (message: string) => void) {
     }
   }, []);
 
-  return { board, failed, refresh, change, paused };
+  return { board, failed, refresh, change, paused, pending };
 }
 
 export const patchLocal = (id: string, patch: Partial<Card>) => (board: Board): Board => ({

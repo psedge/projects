@@ -1,4 +1,5 @@
 import type { Board, Image, PinChoice, Plan, Reaction, Reply, Section, Space, Status, Thread, Todo } from "../shared/types";
+import { CLIENT } from "./live";
 import { myName } from "./me";
 
 export class ApiError extends Error {}
@@ -8,7 +9,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     response = await fetch(path, {
       method,
-      headers: body && !(body instanceof Blob) ? { "content-type": "application/json" } : undefined,
+      headers: { "x-client": CLIENT, ...(body && !(body instanceof Blob) ? { "content-type": "application/json" } : {}) },
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
@@ -31,16 +32,16 @@ export type CardPatch = Partial<{ title: string; description: string; roomId: st
 
 let etag = "";
 export const api = {
-  /** Resolves to null when nothing changed since the last call. */
-  async board(): Promise<Board | null> {
+  /** Resolves to null when nothing changed since the last board that was `keep`-ed. */
+  async board(): Promise<{ board: Board; keep: () => void } | null> {
     const response = await fetch("/api/board", { headers: etag ? { "if-none-match": etag } : {} }).catch(() => {
       throw new ApiError("Could not reach the board. Check your connection.");
     });
     if (response.status === 304) return null;
     if (response.status === 403) throw new ApiError("Your IP address is no longer on the allow list.");
     if (!response.ok) throw new ApiError(`The server answered ${response.status}.`);
-    etag = response.headers.get("etag") ?? "";
-    return response.json() as Promise<Board>;
+    const board = (await response.json()) as Board;
+    return { board, keep: () => { etag = response.headers.get("etag") ?? ""; } };
   },
   addCard: (card: CardInput) => send<Made>("POST", "/api/cards", card),
   patchCard: (id: string, patch: CardPatch) => send<Changed>("PATCH", `/api/cards/${id}`, patch),

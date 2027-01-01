@@ -207,6 +207,14 @@ export function upgradePlan(saved: Omit<Plan, "todos"> & { todos?: Todo[] }): Pl
   return { ...saved, mood, todos: saved.todos ?? [] };
 }
 
+/** Sent to every open page after a change. */
+export interface LiveEvent {
+  /** The card that changed, or null for a new card or a change to rooms. */
+  card: string | null;
+  /** The page that made the change. */
+  from: string;
+}
+
 /** A pin offered from a Pinterest board, not yet copied. */
 export interface PinChoice {
   url: string;

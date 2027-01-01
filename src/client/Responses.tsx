@@ -6,8 +6,6 @@ import { myName, useMyName } from "./me";
 import { Icon } from "./parts";
 import { fullDate } from "./util";
 
-export const EMOJI: Record<Reaction, string> = { heart: "❤️", star: "⭐", thinking: "🤔" };
-
 /** The same change the server makes, so it can be shown before the answer arrives. */
 function react<T extends Respondable>(item: T, reaction: Reaction, on: boolean, name: string): T {
   const names = (item.marks?.[reaction] ?? []).filter((n) => n !== name && !(on && n === NOBODY));
@@ -64,7 +62,7 @@ export function Responses<T extends Respondable>({ item, label, path, compact, r
               <button key={r} type="button" className="react" aria-pressed={mine} data-used={names.length > 0 || undefined} aria-label={names.length ? `${r}, from ${names.join(", ")}` : r}
                 title={names.length ? names.join(", ") : undefined}
                 onClick={() => save((x) => react(x, r, !mine, me), () => api.react(path, r, !mine))}>
-                <span className="emoji">{EMOJI[r]}</span>
+                <Icon name={r} size={17} filled={names.length > 0} />
                 {known.length > 0 && <span className="react-names">{compact ? known.slice(0, 3).map((n) => [...n][0]!.toUpperCase()).join("") : known.join(", ")}</span>}
               </button>
             );

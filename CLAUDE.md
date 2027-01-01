@@ -68,8 +68,8 @@ If you see that error, another session has the browser. Don't kill it. Use the A
 - **The 3D room is a canvas**, so a snapshot shows it as one image. Everything in it is also listed below it as ordinary fields. Use those to move things, and a screenshot to see the result.
 - **Give it a moment.** Panels slide for about half a second, and 3D loads the first time you open Measurements. Use `wait_for`, or wait a second before a screenshot.
 - **Saves take a moment too.** Measurements save 0.7 seconds after the last edit. Don't close the page straight away.
-- **An open card refreshes every 4 seconds**, so the person sees your changes as you make them, and you see theirs. The board behind it refreshes every 20.
-- Close pages you opened. An open card makes about 1,800 requests an hour while it's visible, and the free plan allows 100,000 a day.
+- **Changes stream to every open page within about a second**, so the person sees your changes as you make them, and you see theirs. Snapshots don't update: take a new one.
+- Close pages you opened.
 
 To read data without hunting through the page, use `evaluate_script`:
 
@@ -118,4 +118,5 @@ curl -s $BOARD/api/cards/1/comments/<id>/replies -d '{"author": "Claude", "body"
 - Run `npm run check` before pushing. After a visible change, run `npm run screenshots` too, and look at the pictures.
 - Pushes to `main` run the checks and then deploy.
 - The look is quiet on purpose: grey, white and ink, square corners, thin lines. Pictures are the only strong colour.
+- Cloudflare settings live in three places that must agree: `terraform/main.tf`, `wrangler.production.jsonc` and `wrangler.jsonc`. That includes the Durable Object migration tag.
 - Saved data has no migrations. New fields must be optional or get a default when read, as `upgradeSpace` and `upgradePlan` do.

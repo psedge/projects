@@ -5,6 +5,7 @@ import {
   type Board, type Card, type Comment, type Entry, type Image, type LinkPreview, type Plan, type Status, type Thread,
 } from "../shared/types";
 import { api, type CardPatch } from "./api";
+import { useLive } from "./live";
 import { Lightbox, type Zoomed } from "./Lightbox";
 import { Measurements } from "./Measurements";
 import { Pictures } from "./Pictures";
@@ -146,7 +147,7 @@ function Composer({ cardId, change, onPosted, onError, onSettings }: {
   );
 }
 
-const LIVE_MS = 4000;
+const OFFLINE_POLL_MS = 5000;
 
 type Tab = "thread" | "mockups" | "mood" | "measure";
 
@@ -195,18 +196,22 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
   useEffect(() => {
     let current = true;
     api.plan(card.id).then((p) => current && setPlan(p)).catch((e: Error) => current && onError(e.message));
-    // Someone else, or an agent, may be working on this card at the same time.
-    const same = <T,>(next: T) => (now: T | null) => (JSON.stringify(now) === JSON.stringify(next) ? now : next);
-    const timer = setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
-      const before = edits.current;
-      const [p, t] = await Promise.all([api.plan(card.id), api.thread(card.id)]).catch(() => [null, null]);
-      if (!current || !p || !t || saving.current || edits.current !== before) return;
-      setPlan(same(p));
-      setThread(same(t));
-    }, LIVE_MS);
-    return () => { current = false; clearInterval(timer); };
+    return () => { current = false; };
   }, [card.id]);
+
+  // Someone else, or an agent, may be working on this card at the same time.
+  const asked = useRef(0);
+  useLive((e) => e.card === card.id, async () => {
+    if (saving.current) return false;
+    const [turn, before] = [++asked.current, edits.current];
+    const [p, t] = await Promise.all([api.plan(card.id), api.thread(card.id)]).catch(() => [null, null]);
+    if (!p || !t || turn !== asked.current) return true;
+    if (saving.current || edits.current !== before) return false;
+    const same = <T,>(next: T) => (now: T | null) => (JSON.stringify(now) === JSON.stringify(next) ? now : next);
+    setPlan(same(p));
+    setThread(same(t));
+    return true;
+  }, OFFLINE_POLL_MS);
 
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;

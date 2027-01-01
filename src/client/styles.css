@@ -244,7 +244,6 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .wall figure:hover .wall-remove, .wall-remove:focus-visible { opacity: 1; }
 /* On touch screens, remove from the full-size view instead. */
 @media (hover: none) { .wall-remove { display: none; } }
-.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-size: 15px; line-height: 1; }
 .responses { margin-top: 8px; font-size: 14px; }
 .responses ul { margin: 0; padding: 0; list-style: none; }
 .responses li { position: relative; overflow: clip; }
@@ -261,11 +260,10 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .responses:not([data-compact]) .reacts { margin-left: -5px; flex-wrap: wrap; flex: 0 1 auto; }
 .responses:not([data-compact]) .note { min-width: 110px; }
 .react { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 26px; height: 30px; padding: 0 5px; overflow: hidden; transition: min-width .3s var(--ease), width .3s var(--ease), padding .3s var(--ease), opacity .25s; }
-.react .emoji { transition: filter .25s, transform .3s var(--ease); }
-.react:not([data-used]) { opacity: .35; }
-.react:not([data-used]) .emoji { filter: grayscale(1); }
-.react:not([data-used]):hover { opacity: .8; }
-.react:active .emoji { transform: scale(.85); }
+.react svg { flex: none; transition: fill .25s, transform .3s var(--ease); }
+.react:not([data-used]) { color: var(--ink-2); opacity: .6; }
+.react:not([data-used]):hover { color: var(--ink); opacity: 1; }
+.react:active svg { transform: scale(.85); }
 .react-names { color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
 .react[aria-pressed="true"] .react-names { color: var(--ink); }
 /* Pictures and posts stay bare until you reach for them. */
@@ -349,6 +347,9 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .settings input { height: 38px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; outline: 0; font-size: 17px; transition: border-color .25s; }
 .settings input:focus { border-color: var(--ink); }
 .settings form > div { display: flex; justify-content: flex-end; gap: 6px; }
+
+.outdated { position: fixed; left: 32px; bottom: 20px; z-index: 40; padding: 9px 15px; border-radius: var(--radius); background: var(--page); box-shadow: var(--shadow-high); font-size: 14px; }
+.outdated button { text-decoration: underline; text-underline-offset: 3px; }
 
 .toast { padding: 11px 17px; border-radius: var(--radius); background: var(--ink); color: var(--wall); box-shadow: var(--shadow-high); }
 .loading { height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 16px; }

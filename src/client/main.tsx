@@ -1,3 +1,4 @@
+import { startLive } from "./live";
 import "@fontsource-variable/newsreader/opsz.css";
 import "@fontsource-variable/newsreader/opsz-italic.css";
 import "@fontsource-variable/instrument-sans/index.css";
@@ -11,3 +12,4 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </MotionConfig>,
 );
+startLive();

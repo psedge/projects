@@ -11,5 +11,8 @@
     "run_worker_first": true
   },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "projects-db" }],
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "Live" }] },
+  // Terraform applies the same step, under the same tag.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Live"] }],
   "vars": { "ALLOWED_IPS": "127.0.0.1,::1" }
 }

@@ -5,7 +5,7 @@ import { api } from "./api";
 import type { Change, EditPlan } from "./Detail";
 import type { Zoomed } from "./Lightbox";
 import { Icon, Linked, Segmented } from "./parts";
-import { EMOJI, Responses } from "./Responses";
+import { Responses } from "./Responses";
 import { mediaUrl, prepareImage } from "./util";
 
 type Props = {
@@ -133,7 +133,7 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
           <div role="group" aria-label="Show only">
             {REACTIONS.map((r) => (
               <button key={r} type="button" className="chip" aria-pressed={filter === r} aria-label={`Only ${r}, ${marked(r)}`} disabled={!marked(r)} onClick={() => setOnly(filter === r ? null : r)}>
-                <span className="emoji">{EMOJI[r]}</span><span className="chip-count">{marked(r)}</span>
+                <Icon name={r} size={17} filled={filter === r} /><span className="chip-count">{marked(r)}</span>
               </button>
             ))}
           </div>

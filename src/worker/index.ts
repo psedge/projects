@@ -1,11 +1,15 @@
 import { handleApi } from "./api";
 import { deniedPage, isAllowed } from "./firewall";
+import { announce, listen, type Live } from "./live";
 import { serveMedia } from "./media";
 import { HttpError } from "./store";
+
+export { Live } from "./live";
 
 export interface Env {
   BUCKET: R2Bucket;
   ASSETS: Fetcher;
+  LIVE: DurableObjectNamespace<Live>;
   /** Comma-separated addresses or CIDR ranges. Empty means nobody gets in. */
   ALLOWED_IPS: string;
   /** Tests only: lets link previews reach a local fixture server. */
@@ -35,7 +39,7 @@ function isCrossSite(request: Request, url: URL): boolean {
   return origin !== null && origin !== url.origin;
 }
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   // wrangler dev serves plain http on localhost; everywhere else must be encrypted.
   if (url.protocol === "http:" && url.hostname !== "localhost") {
@@ -56,7 +60,10 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   if (isApi) {
     try {
-      return await handleApi(request, env, url);
+      if (url.pathname === "/api/live") return await listen(request, env, url);
+      const response = await handleApi(request, env, url);
+      if (request.method !== "GET" && response.ok) ctx.waitUntil(announce(request, env, url));
+      return response;
     } catch (error) {
       if (error instanceof HttpError) return Response.json({ error: error.message }, { status: error.status });
       console.error(error);
@@ -68,8 +75,9 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request, env) {
-    const response = await route(request, env);
+  async fetch(request, env, ctx) {
+    const response = await route(request, env, ctx);
+    if (response.webSocket) return response;
     const out = new Response(response.body, response);
     for (const [name, value] of Object.entries(HEADERS)) out.headers.set(name, value);
     if (!out.headers.has("cache-control")) out.headers.set("cache-control", "no-cache");
