@@ -51,8 +51,8 @@ If you see that error, another session has the browser. Don't kill it. Use the A
 | Tick a to-do | `click` the checkbox with its text |
 | Set your name | `click` "Settings" at the top right of the board, `fill` "My name" with `Claude`, press Enter. Do this first: a temporary browser profile starts without one |
 | Post in the thread | `fill` "Comment", then `click` "Post" |
-| React to a post or mood picture | `click` its "heart", "star" or "thinking" button |
-| Comment on a post or mood picture | `fill` its "Comment on …" box, then `press_key` Enter |
+| React to a post or picture | `click` its "heart", "star" or "thinking" button |
+| Comment on a post or picture | `fill` its "Comment on …" box, then `press_key` Enter |
 | Add a mock-up or mood picture | In that section, `upload_file` on the button "Add photos" |
 | Pull in a pin or web page | On the mood board, `fill` "Link to a picture", press Enter, then `wait_for` the count to go up |
 | Resize the room or a thing in it | `fill` the "Width, cm" style boxes. Each thing repeats the same labels, so match by position in the snapshot |
@@ -88,15 +88,18 @@ curl -s $BOARD/api/cards/1/plan       # mock-ups, mood board, room, to-dos
 curl -s $BOARD/media/1/<file> -o scratch/photo.webp   # a picture, by its "key"
 ```
 
-To post a mock-up with the thinking behind it, upload the picture, then attach it to a comment. It shows under Mock-ups as well:
+**Mock-ups and the thread are separate.** Mock-ups are pictures of the whole room. The thread is for links, notes and passing photos, and nothing posted there appears under Mock-ups. To add a mock-up, upload the picture, add it to `mockups`, then comment on it with the thinking behind it:
 
 ```sh
 KEY=$(curl -s $BOARD/api/cards/1/media --data-binary @scratch/nook.webp | jq -r .key)
-jq -n --arg key "$KEY" '{author: "Claude", body: "B. White shelves, oak platform.", images: [{key: $key, width: 1800, height: 1350}]}' \
-  | curl -s $BOARD/api/cards/1/comments --data-binary @-
+ID=$(jq -n --arg key "$KEY" '{section: "mockups", images: [{key: $key, width: 1800, height: 1350}]}' \
+  | curl -s $BOARD/api/cards/1/pictures --data-binary @- | jq -r '.plan.mockups[-1].id')
+curl -s $BOARD/api/cards/1/pictures/$ID/replies -d '{"author": "Claude", "body": "B. White shelves, oak platform."}'
 ```
 
-React and comment the same way on a thread post (`comments/<id>`) or a mood board picture (`pictures/<id>`):
+Use `"section": "mood"` for the mood board. To post in the thread, send `{"author": "Claude", "body": "..."}` to `/api/cards/1/comments`.
+
+React and comment the same way on a thread post (`comments/<id>`), a mock-up or a mood board picture (both `pictures/<id>`):
 
 ```sh
 curl -s -X PATCH $BOARD/api/cards/1/comments/<id> -d '{"author": "Claude", "star": true}'
@@ -110,7 +113,7 @@ curl -s $BOARD/api/cards/1/comments/<id>/replies -d '{"author": "Claude", "body"
 1. Read the thread, mood board and measurements first, and look at the pictures. Reactions (`marks`) say who likes what (`heart`, `star`) and who is unsure (`thinking`), and `replies` say why.
 2. Offer two or three directions that really differ, and say which you'd choose and why.
 3. Build to the real measurements. If one is missing, say what you assumed.
-4. The 3D room suits layout and finishes. For anything it can't draw, build a small web page in `scratch/`, screenshot it, and post that.
+4. The 3D room suits layout and finishes. For anything it can't draw, build a small web page in `scratch/`, screenshot it, and add that to Mock-ups.
 5. Put the version you recommend, or the one they asked for, in Measurements so they can change it.
 
 ## Changing the code

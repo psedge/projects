@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
-import { LIMITS, REACTIONS, type Comment, type Picture, type PinChoice, type Plan, type Reaction, type Section, type Thread } from "../shared/types";
+import { LIMITS, REACTIONS, type Picture, type PinChoice, type Plan, type Reaction, type Section } from "../shared/types";
 import { api } from "./api";
 import type { Change, EditPlan } from "./Detail";
 import type { Zoomed } from "./Lightbox";
@@ -9,7 +9,7 @@ import { Responses } from "./Responses";
 import { mediaUrl, prepareImage } from "./util";
 
 type Props = {
-  cardId: string; plan: Plan; section: Section; thread: Thread | null; change: Change; edit: EditPlan;
+  cardId: string; plan: Plan; section: Section; change: Change; edit: EditPlan;
   onPlan: (plan: Plan) => void; onZoom: (image: Zoomed) => void; onError: (message: string) => void;
 };
 
@@ -23,8 +23,8 @@ const byReaction = (a: Picture, b: Picture) => {
   return 0;
 };
 
-/** The mock-ups gallery and the mood board: the same wall of pictures, filled differently. */
-export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, onZoom, onError }: Props) {
+/** The mock-ups gallery and the mood board: the same wall of pictures, filled differently. Neither includes the thread. */
+export function Pictures({ cardId, plan, section, change, edit, onPlan, onZoom, onError }: Props) {
   const [busy, setBusy] = useState("");
   const [link, setLink] = useState("");
   const [choices, setChoices] = useState<PinChoice[] | null>(null);
@@ -39,7 +39,6 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
   const filter = only && marked(only) ? only : null; // Taking off the last one lifts the filter.
   const shown = all.toReversed().filter((p) => !filter || p.marks?.[filter]?.length);
   const pictures = order === "reactions" ? shown.toSorted(byReaction) : shown;
-  const posted = mood ? [] : (thread?.entries ?? []).filter((e): e is Comment => e.kind === "comment").flatMap((c) => c.images).toReversed();
 
   const upload = async (files: Iterable<File>) => {
     const images = [...files].filter((f) => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name));
@@ -125,10 +124,10 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
         )}
       </AnimatePresence>
 
-      {pictures.length + posted.length === 0 && !choices && (
-        <p className="pictures-empty">{mood ? "Colours, textures, rooms you wish were yours." : "Sketches, renders, photos of the space as it is now."}</p>
+      {pictures.length === 0 && !choices && (
+        <p className="pictures-empty">{mood ? "Colours, textures, rooms you wish were yours." : "The whole room as it could be, from Midjourney, a sketch or the 3D view."}</p>
       )}
-      {mood && all.length > 1 && (
+      {all.length > 1 && (
         <div className="mood-tools">
           <div role="group" aria-label="Show only">
             {REACTIONS.map((r) => (
@@ -140,7 +139,7 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
           <Segmented<Order> label="Sort pictures" value={order} onChange={setOrder} options={[{ value: "newest", label: "Newest" }, { value: "reactions", label: "By reaction" }]} />
         </div>
       )}
-      <div className="wall">
+      <div className="wall" data-section={section}>
         <AnimatePresence initial={false}>
           {pictures.map((p) => (
             <motion.figure key={p.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }}>
@@ -148,22 +147,13 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
                 <motion.img layoutId={p.key} src={mediaUrl(p)} width={p.width || undefined} height={p.height || undefined} alt={p.title} loading="lazy" />
               </button>
               <button className="wall-remove" aria-label={`Remove ${p.title || "picture"}`} onClick={() => void remove(p)}><Icon name="close" size={14} /></button>
-              {mood && (
-                <figcaption>
-                  <Responses compact item={p} label={p.title || "picture"} path={`${cardId}/pictures/${p.id}`} render={(text) => <Linked text={text} />}
-                    save={(next, request) => void edit((plan) => ({ ...plan, mood: plan.mood.map((x) => (x.id === p.id ? next(x) : x)) }), request)} />
-                </figcaption>
-              )}
+              <figcaption>
+                <Responses compact item={p} label={p.title || "picture"} path={`${cardId}/pictures/${p.id}`} render={(text) => <Linked text={text} />}
+                  save={(next, request) => void edit((plan) => ({ ...plan, [section]: plan[section].map((x) => (x.id === p.id ? next(x) : x)) }), request)} />
+              </figcaption>
             </motion.figure>
           ))}
         </AnimatePresence>
-        {posted.map((image) => (
-          <figure key={image.key}>
-            <button className="wall-open" aria-label="View picture from the thread full size" onClick={() => onZoom(image)}>
-              <motion.img layoutId={image.key} src={mediaUrl(image)} width={image.width} height={image.height} alt="" loading="lazy" />
-            </button>
-          </figure>
-        ))}
       </div>
     </div>
   );

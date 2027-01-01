@@ -75,7 +75,7 @@ try {
     const { plan } = await call("POST", `/api/cards/${ids.kitchen}/todos`, { text });
     if (done) await call("PATCH", `/api/cards/${ids.kitchen}/todos/${plan.todos.at(-1).id}`, { done });
   }
-  const { mood } = await (await fetch(`${BASE}/api/cards/${ids.kitchen}/plan`)).json();
+  const { mood, mockups } = await (await fetch(`${BASE}/api/cards/${ids.kitchen}/plan`)).json();
   const marks = [
     [9, { heart: ["Robin", "Sam"] }, [["Sam", "This is it"], ["Robin", "Plates on show, yes"]]], [8, { heart: ["Sam"], star: ["Robin"] }, [["Robin", "For the blind"]]],
     [7, { star: ["Sam"] }, []], [6, { thinking: ["Robin"] }, [["Robin", "Too pale next to oak?"]]], [2, { heart: ["Robin"] }, [["Sam", "This light"]]], [0, { star: ["Robin"] }, []],
@@ -85,6 +85,8 @@ try {
     for (const [author, body] of replies) await call("POST", `${path}/replies`, { author, body });
   };
   for (const [i, reactions, replies] of marks) await respond(`/api/cards/${ids.kitchen}/pictures/${mood[i].id}`, reactions, replies);
+  await respond(`/api/cards/${ids.kitchen}/pictures/${mockups[2].id}`, { heart: ["Robin", "Sam"] }, [["Sam", "The sink stays under the window. Yes"]]);
+  await respond(`/api/cards/${ids.kitchen}/pictures/${mockups[1].id}`, { thinking: ["Sam"] }, [["Robin", "Where would the bins go?"]]);
   const { entries } = await (await fetch(`${BASE}/api/cards/${ids.kitchen}/thread`)).json();
   await respond(`/api/cards/${ids.kitchen}/comments/${entries[0].id}`, { heart: ["Sam"], thinking: ["Robin"] }, [["Sam", "Does it come in brass?"], ["Robin", "Brass is £40 more"]]);
   const block = (name, paint, width, depth, height, left, back, up = 0) => ({ id: name, name, paint, width, depth, height, left, back, up });

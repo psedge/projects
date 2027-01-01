@@ -150,14 +150,14 @@ function addPictures(plan: Plan, section: Section, added: Picture[]): void {
 
 const authorOf = (input: Input) => text(input.author, "Name", LIMITS.author) || NOBODY;
 
-/** Changes the reactions or comments on a mood board picture or a thread post. */
+/** Changes the reactions or comments on a mock-up, a mood board picture or a thread post. */
 async function respond(bucket: R2Bucket, id: string, kind: string, itemId: string, change: (item: Respondable) => void): Promise<Response> {
   const { board } = await readBoard(bucket);
   cardIn(board, id);
   if (kind === "pictures") {
     const { doc: plan } = await changePlan(bucket, id, (p) => {
-      const picture = p.mood.find((x) => x.id === itemId);
-      if (!picture) throw new HttpError(404, "That picture is no longer on the mood board.");
+      const picture = [...p.mockups, ...p.mood].find((x) => x.id === itemId);
+      if (!picture) throw new HttpError(404, "That picture is no longer there.");
       change(picture);
     });
     return json({ board, plan });

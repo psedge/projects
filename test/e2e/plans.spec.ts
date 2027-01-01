@@ -23,6 +23,13 @@ test("mock-ups and mood board tabs", async ({ page }) => {
     { name: "b.png", mimeType: "image/png", buffer: shelves([92, 74, 70], [206, 170, 120]) },
   ]);
   await expect(page.locator(".wall figure")).toHaveCount(2);
+  const newest = page.locator(".wall figure").first();
+  await newest.hover();
+  await newest.getByRole("button", { name: "heart" }).click();
+  await newest.getByPlaceholder("Add a comment").fill("The dark one");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/mockups.png` });
 
   await page.getByRole("radio", { name: "Mood board" }).click();
   await expect(page.locator(".wall figure")).toHaveCount(0);
@@ -55,6 +62,8 @@ test("mock-ups and mood board tabs", async ({ page }) => {
   await page.reload();
   await page.getByRole("radio", { name: "Mock-ups 2" }).click();
   await expect(page.locator(".wall figure")).toHaveCount(2);
+  await expect(page.locator(".wall figure").first()).toContainText("The dark one");
+  await expect(page.locator(".wall figure").first().getByRole("button", { name: "heart" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("measurements: add, size, drag in 3D, and keep", async ({ page }) => {

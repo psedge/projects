@@ -196,16 +196,17 @@ describe("plans", () => {
     expect(find((await ok<Changed>(call("DELETE", `${todos}/b`))).board, id).todo).toBeUndefined();
   });
 
-  it("takes named reactions and several comments, on pictures and on posts", async () => {
+  it("takes named reactions and several comments, on mock-ups, mood pictures and posts", async () => {
     const { id } = await add("Hall");
     const { key } = await ok<{ key: string }>(call("POST", `/api/cards/${id}/media`, PNG));
     const { plan } = await ok<Changed>(call("POST", `/api/cards/${id}/pictures`, { section: "mood", images: [{ key, width: 1, height: 1 }] }));
+    const made = await ok<Changed>(call("POST", `/api/cards/${id}/pictures`, { section: "mockups", images: [{ key, width: 1, height: 1 }] }));
     const { thread } = await ok<{ thread: Thread }>(call("POST", `/api/cards/${id}/comments`, { body: "A post", author: "Sam" }));
-    for (const item of [`pictures/${plan.mood[0]!.id}`, `comments/${thread.entries[0]!.id}`]) {
+    for (const item of [`pictures/${plan.mood[0]!.id}`, `pictures/${made.plan.mockups[0]!.id}`, `comments/${thread.entries[0]!.id}`]) {
       const path = `/api/cards/${id}/${item}`;
       const go = async (...args: [string, string, unknown?]) => {
         const r = await ok<{ plan?: Plan; thread?: Thread }>(call(...args));
-        return (r.plan?.mood[0] ?? r.thread!.entries[0]) as Respondable;
+        return [...(r.plan?.mockups ?? []), ...(r.plan?.mood ?? []), ...(r.thread?.entries ?? [])].find((x) => item.endsWith(x.id)) as Respondable;
       };
       expect((await go("PATCH", path, { heart: true })).marks).toEqual({ heart: ["Someone"] });
       // Putting a name to it replaces the nameless one, and a repeat changes nothing.

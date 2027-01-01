@@ -16,7 +16,7 @@ Each card has a to-do list, with its progress shown on the board, and opens into
 
 ### Thread
 
-Notes, photos and links. Link previews are snapshots: the title, description, price and picture are saved when you post, so they survive the shop changing the price or deleting the page. Posts take the same reactions and one-line comments as mood board pictures.
+The running conversation: notes, photos, links, and a line each time the card moves. Link previews are snapshots: the title, description, price and picture are saved when you post, so they survive the shop changing the price or deleting the page. Posts take the same reactions and one-line comments as mood board pictures.
 
 ![A thread with a captured link](docs/screenshots/thread.jpg)
 
@@ -32,13 +32,13 @@ React to pictures with a heart, a star or a thought bubble, comment on them, the
 
 Type in the size of the room and what goes in it, then drag things around in 3D. Pick something to see its gap to each wall. Everything is in centimetres.
 
-Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up,.
+Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up.
 
 ![A kitchen laid out in 3D](docs/screenshots/measurements.jpg)
 
 ### Mock-ups
 
-Sketches, renders and photos, including any posted in the thread. The newest one becomes the card's cover.
+Pictures of the whole room as it could be, generated with something like Midjourney, sketched, or saved from the 3D view. They take the same reactions and comments. The newest one becomes the card's cover. Pictures posted in the thread stay in the thread.
 
 ![Mock-ups](docs/screenshots/mockups.jpg)
 

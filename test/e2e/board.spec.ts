@@ -69,7 +69,7 @@ test("seeded board", async ({ page, request }) => {
   await expect(card(page, "fence panel")).toContainText("next door");
 });
 
-test("mock-ups and a link preview, captured once", async ({ page, request }) => {
+test("thread pictures and a link preview, captured once", async ({ page, request }) => {
   await page.goto("/");
   await card(page, "Built-in shelves").click();
   await settled(page);
@@ -84,11 +84,12 @@ test("mock-ups and a link preview, captured once", async ({ page, request }) => 
   ]);
   await expect(page.getByAltText("Ready to post")).toHaveCount(2);
   await page.getByRole("button", { name: "Post", exact: true }).click();
-  await expect(page.getByAltText("Mock-up")).toHaveCount(2);
+  await expect(page.getByAltText("Posted picture")).toHaveCount(2);
+  await expect(page.getByRole("radio", { name: "Mock-ups", exact: true })).toBeVisible(); // No count: these are not mock-ups.
   await settled(page);
-  await page.screenshot({ path: `${SHOTS}/mockups.png` });
+  await page.screenshot({ path: `${SHOTS}/thread-pictures.png` });
 
-  await page.getByRole("button", { name: "View mock-up full size" }).last().click();
+  await page.getByRole("button", { name: "View picture full size" }).last().click();
   await settled(page);
   await page.screenshot({ path: `${SHOTS}/lightbox.png` });
   await page.keyboard.press("Escape");

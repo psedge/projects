@@ -50,10 +50,10 @@ function CommentView({ cardId, comment, edit, onZoom, onDelete }: { cardId: stri
       </div>
       {comment.body && <p className="comment-body"><Linked text={comment.body} /></p>}
       {comment.images.length > 0 && (
-        <div className="mockups" data-count={Math.min(comment.images.length, 3)}>
+        <div className="posted" data-count={Math.min(comment.images.length, 3)}>
           {comment.images.map((image) => (
-            <button key={image.key} onClick={() => onZoom(image)} aria-label="View mock-up full size">
-              <motion.img layoutId={image.key} src={mediaUrl(image)} width={image.width} height={image.height} alt="Mock-up" />
+            <button key={image.key} onClick={() => onZoom(image)} aria-label="View picture full size">
+              <motion.img layoutId={image.key} src={mediaUrl(image)} width={image.width} height={image.height} alt="Posted picture" />
             </button>
           ))}
         </div>
@@ -113,7 +113,7 @@ function Composer({ cardId, change, onPosted, onError, onSettings }: {
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); void attach(e.dataTransfer.files); }}>
       <GrowingText value={text} maxLength={LIMITS.body} disabled={busy} aria-label="Comment"
-        placeholder="Add a note, paste a link, or drop in a mock-up"
+        placeholder="Add a note, paste a link, or drop in a photo"
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void post(); } }} />
@@ -237,11 +237,10 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
     <p className="moved"><span>{STATUS_LABEL[e.from]}</span> to <strong>{STATUS_LABEL[e.to]}</strong> <time dateTime={e.at} title={fullDate(e.at)}>{ago(e.at)}</time>{e.author && e.author !== NOBODY && <> by {e.author}</>}</p>
   ) : <CommentView cardId={card.id} comment={e} edit={editThread} onZoom={setZoomed} onDelete={() => void remove(e)} />;
 
-  const posted = thread?.entries.reduce((n, e) => n + (e.kind === "comment" ? e.images.length : 0), 0) ?? 0;
   const count = (label: string, n: number) => <>{label}{n > 0 && <span className="chip-count"> {n}</span>}</>;
   const tabs: { value: Tab; label: React.ReactNode }[] = [
     { value: "thread", label: count("Thread", card.comments) },
-    { value: "mockups", label: count("Mock-ups", posted + (plan?.mockups.length ?? 0)) },
+    { value: "mockups", label: count("Mock-ups", plan?.mockups.length ?? 0) },
     { value: "mood", label: count("Mood board", plan?.mood.length ?? 0) },
     { value: "measure", label: "Measurements" },
   ];
@@ -277,7 +276,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
           <div className="field wide tabs"><Segmented<Tab> label="Section" value={tab} options={tabs} onChange={setTab} /></div>
           {tab === "measure" && plan && <Measurements cardId={card.id} plan={plan} change={change} onPlan={keepPlan} />}
           {(tab === "mockups" || tab === "mood") && plan && (
-            <Pictures key={tab} section={tab} cardId={card.id} plan={plan} thread={thread} change={change} edit={editPlan} onPlan={keepPlan} onZoom={setZoomed} onError={onError} />
+            <Pictures key={tab} section={tab} cardId={card.id} plan={plan} change={change} edit={editPlan} onPlan={keepPlan} onZoom={setZoomed} onError={onError} />
           )}
 
           {tab === "thread" && <><section className="thread" aria-label="Thread">

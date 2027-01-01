@@ -127,6 +127,7 @@ export interface Todo {
   done: boolean;
 }
 
+/** Mock-ups are pictures of the whole room, made or generated. Pictures in the thread are not mock-ups. */
 export type Section = "mockups" | "mood";
 
 export const TINTS = ["white", "cream", "charcoal", ...PAINTS] as const;
