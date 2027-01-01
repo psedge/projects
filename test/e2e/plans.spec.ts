@@ -143,6 +143,12 @@ test("a room's layout is where its projects start", async ({ page, browser }) =>
   await expect.poll(async () => (await room())?.blocks[0]?.name).toBe("Fireplace");
   await page.getByRole("button", { name: "Edit rooms" }).click();
   await expect(page.getByRole("button", { name: "Layout for Snug" })).toHaveText("350 × 300");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Layout for Kitchen" }).click({ trial: true }); // Nothing may cover the first room.
+  await page.getByRole("button", { name: "Change paint for Kitchen" }).click({ trial: true });
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/phone-rooms.png` });
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Looking does not make a copy. Changing something does, and the room stays as it was.
   await page.goto(`/?card=HOME-${first}`);
