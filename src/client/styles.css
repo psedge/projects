@@ -420,7 +420,8 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
   .block-look { padding-left: 0; }
   .surfaces { grid-template-columns: 1fr; gap: 10px; }
   .room-views { gap: 12px; }
-  .room-tools button { width: 27px; }
+  .room-tools { bottom: 34px; }
+  .room-tools button { width: 34px; }
   .preview { gap: 14px; }
   .preview img { width: 124px; min-height: 124px; }
 }

@@ -121,7 +121,13 @@ export function onNewVersion(tell: () => void): () => void {
     if (document.visibilityState !== "visible") return;
     const html = await fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
     const live = assets(html);
-    if (live && loaded && live !== loaded) tell();
+    if (!live || !loaded || live === loaded) return;
+    // During a deploy the page can arrive before its files do. Wait for them, or a reload would come up blank.
+    const files = html.match(/\/assets\/[^"]+/g) ?? [];
+    const ready = await Promise.all(files.map((f) => fetch(f).then((r) => r.ok, () => false)));
+    if (ready.every(Boolean)) return tell();
+    clearTimeout(later);
+    later = setTimeout(look, 4000);
   };
   const back = () => {
     void look();

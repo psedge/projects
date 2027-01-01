@@ -237,6 +237,11 @@ test("undo a slip, lock positions, and hide the labels", async ({ page }) => {
   await page.waitForTimeout(1000);
   expect(String((await saved()).blocks[0].left)).toBe(start);
   await page.screenshot({ path: `${SHOTS}/locked.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page);
+  const [views, tools] = [(await page.getByRole("button", { name: "Save as mock-up" }).boundingBox())!, (await page.locator(".room-tools").boundingBox())!];
+  expect(tools.y + tools.height).toBeLessThanOrEqual(views.y + 1);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await button("Lock positions").click();
   await expect(left).toBeEnabled();
 
@@ -404,9 +409,13 @@ test("a new version is found on coming back to the page, and loads by itself", a
     if (route.request().isNavigationRequest()) return route.continue();
     await route.fulfill({ contentType: "text/html", body: '<script src="/assets/index-NEW.js"></script>' });
   });
-  const reloaded = page.waitForEvent("load", { timeout: 9000 });
+  page.removeAllListeners("console"); // The missing file below is reported there.
+  let asks = 0;
+  await page.route("/assets/index-NEW.js", (route) => route.fulfill({ status: ++asks > 1 ? 200 : 404, body: "" }));
+  const reloaded = page.waitForEvent("load", { timeout: 12_000 });
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await reloaded;
+  expect(asks).toBe(2); // It waited for the file to arrive.
 });
 
 test("a new version waits for an open card to close", async ({ page }) => {
@@ -422,6 +431,7 @@ test("a new version waits for an open card to close", async ({ page }) => {
     if (route.request().isNavigationRequest()) return route.continue();
     await route.fulfill({ contentType: "text/html", body: '<script src="/assets/index-NEW.js"></script>' });
   });
+  await page.route("/assets/index-NEW.js", (route) => route.fulfill({ body: "" }));
   await cut();
   await expect(page.getByText("There's a new version.")).toBeVisible({ timeout: 9000 });
   await page.waitForTimeout(2000);
