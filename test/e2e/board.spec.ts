@@ -73,7 +73,10 @@ test("mock-ups and a link preview, captured once", async ({ page, request }) => 
   await page.goto("/");
   await card(page, "Built-in shelves").click();
   await settled(page);
-  await page.getByLabel("Your name").fill("Robin");
+  await page.getByRole("button", { name: "Set your name" }).click();
+  await page.getByLabel("My name").fill("Robin");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Posting as Robin" })).toBeVisible();
   await page.getByLabel("Comment", { exact: true }).fill("Two options for the alcove. I lean towards the darker wall.");
   await page.getByTestId("image-input").setInputFiles([
     { name: "a.png", mimeType: "image/png", buffer: shelves([226, 224, 214], [170, 126, 84]) },

@@ -147,6 +147,8 @@ test("mood board: react, comment, filter and sort", async ({ page }) => {
   await figures.nth(2).getByRole("button", { name: "heart" }).click();
   await figures.nth(2).getByPlaceholder("Add a comment").fill("This one for the hall");
   await page.keyboard.press("Enter");
+  await page.keyboard.type("Second thoughts");
+  await page.keyboard.press("Enter");
   await page.getByRole("radio", { name: "By reaction" }).click();
   await expect.poll(async () => [await src(0), await src(1), await src(2)]).toEqual([oldest, middle, newest]);
   await settled(page);
@@ -163,6 +165,49 @@ test("mood board: react, comment, filter and sort", async ({ page }) => {
   await page.waitForTimeout(500);
   await page.reload();
   await page.getByRole("radio", { name: "Mood board" }).click();
-  await expect(figures.nth(2).getByLabel("Comment on picture")).toHaveValue("This one for the hall");
+  await expect(figures.nth(2).getByLabel("Comment on picture")).toHaveValue("");
+  await expect(figures.nth(2)).toContainText("This one for the hall");
+  await expect(figures.nth(2)).toContainText("Second thoughts");
   await expect(figures.nth(2).getByRole("button", { name: "heart" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("two devices with different names react and comment on a post", async ({ page, browser }) => {
+  await openNew(page, "Lamp");
+  const other = await (await browser.newContext()).newPage();
+  const signIn = async (p: Page, name: string) => {
+    await p.goto("/");
+    await p.getByRole("button", { name: "Settings" }).click();
+    await p.getByLabel("My name").fill(name);
+    if (name === "Robin") { await settled(p); await p.screenshot({ path: `${SHOTS}/settings.png` }); }
+    await p.keyboard.press("Enter");
+    await expect(p.getByRole("button", { name: `Settings, signed as ${name}` })).toBeFocused();
+    await p.locator("[data-card]", { hasText: "Lamp" }).click();
+  };
+  await signIn(page, "Robin");
+  await page.getByLabel("Comment", { exact: true }).fill("Found one: http://localhost:8798/basin");
+  await page.getByRole("button", { name: "Post", exact: true }).click();
+  const post = page.locator(".comment");
+  await post.hover();
+  await post.getByRole("button", { name: "heart" }).click();
+  await post.getByPlaceholder("Add a comment").fill("Comes in brass too");
+  await page.keyboard.press("Enter");
+
+  await signIn(other, "Sam");
+  const theirs = other.locator(".comment");
+  await expect(theirs).toContainText("Robin Comes in brass too");
+  await theirs.hover();
+  await theirs.getByRole("button", { name: "heart" }).click();
+  await theirs.getByPlaceholder("Add a comment").fill("Brass please");
+  await other.keyboard.press("Enter");
+
+  await expect(post).toContainText("Sam Brass please", { timeout: 9000 });
+  await expect(post.getByRole("button", { name: "heart, from Robin, Sam" })).toHaveAttribute("aria-pressed", "true");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/responses.png` });
+  await page.getByRole("radio", { name: "Ready" }).click();
+  await expect(page.locator(".moved")).toContainText("by Robin");
+  await post.getByText("Brass please").hover();
+  await page.getByRole("button", { name: "Delete comment: Brass please" }).click();
+  await expect(post).not.toContainText("Brass please");
+  await other.context().close();
 });

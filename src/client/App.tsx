@@ -4,6 +4,8 @@ import { PAINTS, type Board, type Card, type Status } from "../shared/types";
 import { api, type CardInput, type CardPatch } from "./api";
 import { BoardView, type Sort } from "./BoardView";
 import { Detail } from "./Detail";
+import { useMyName } from "./me";
+import { Settings } from "./Settings";
 import { Editable, Icon, Segmented, Toasts } from "./parts";
 import { moveLocal, patchLocal, useBoard } from "./useBoard";
 import { isTyping, useStored } from "./util";
@@ -93,6 +95,8 @@ export function App() {
   const [editingRooms, setEditingRooms] = useState(false);
   const [openId, setOpenId] = useState<string | null>(cardFromUrl);
   const [finishedId, setFinishedId] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+  const name = useMyName();
   const search = useRef<HTMLInputElement>(null);
 
   const open = useCallback((id: string | null) => {
@@ -166,7 +170,8 @@ export function App() {
             onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); e.currentTarget.blur(); } }} />
         </label>
         <button className="icon-button" aria-label={theme.dark ? "Use light theme" : "Use dark theme"} onClick={theme.toggle}><Icon name={theme.dark ? "sun" : "moon"} /></button>
-        <button className="button primary" onClick={() => setAdding("idea")}><Icon name="plus" size={16} />New project</button>
+        <button className="icon-button" aria-label={name ? `Settings, signed as ${name}` : "Settings"} title={name || "Settings"} onClick={() => setSettings(true)}><Icon name="settings" /></button>
+        <button className="button primary new-project" aria-label="New project" onClick={() => setAdding("idea")}><Icon name="plus" size={16} /><span>New project</span></button>
       </header>
 
       <div className="tools" inert={Boolean(openCard)}>
@@ -196,9 +201,10 @@ export function App() {
       <AnimatePresence>
         {openCard && (
           <Detail key={openCard.id} card={openCard} board={board} change={change} onPatch={(p) => patch(openCard.id, p)} onMove={(s) => move(openCard.id, s, null)}
-            onDelete={() => remove(openCard.id)} onAddRoom={addRoom} onClose={() => open(null)} onError={toast} />
+            onDelete={() => remove(openCard.id)} onAddRoom={addRoom} onClose={() => open(null)} onError={toast} onSettings={() => setSettings(true)} />
         )}
       </AnimatePresence>
+      {settings && <Settings onClose={() => setSettings(false)} />}
       <Toasts items={toasts} />
     </div>
   );

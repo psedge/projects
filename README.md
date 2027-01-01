@@ -6,6 +6,7 @@ A kanban board for jobs around the house: what's an idea, what's ready to start,
 
 - **Cards** belong to a room and carry an effort score (1, 2, 3, 5, 8 or 13). Sort by your own order, room or effort, filter by room, or search.
 - **Blocked** cards show what they are waiting on.
+- **Names** are set per device, under Settings at the top right. They appear on comments, reactions and moves.
 - Works on a phone (hold a card to drag it), in dark mode, and from the keyboard.
 
 Each card has a to-do list, with its progress shown on the board, and opens into four parts.
@@ -14,7 +15,7 @@ Each card has a to-do list, with its progress shown on the board, and opens into
 
 ### Thread
 
-Notes, photos and links. Link previews are snapshots: the title, description, price and picture are saved when you post, so they survive the shop changing the price or deleting the page.
+Notes, photos and links. Link previews are snapshots: the title, description, price and picture are saved when you post, so they survive the shop changing the price or deleting the page. Posts take the same reactions and one-line comments as mood board pictures.
 
 ![A thread with a captured link](docs/screenshots/thread.jpg)
 
@@ -22,7 +23,7 @@ Notes, photos and links. Link previews are snapshots: the title, description, pr
 
 Upload photos, or paste a link to a pin or any web page to copy its picture. Paste a public Pinterest board to see its latest pins (about 25) and choose which to keep.
 
-Mark pictures ❤️, ⭐ or 🤔 and give each a one-line comment, then filter or sort by reaction. Reactions are shared by the household, because nobody logs in.
+React to pictures with ❤️, ⭐ or 🤔, comment on them, then filter or sort by reaction.
 
 ![A mood board](docs/screenshots/mood-board.jpg)
 
@@ -67,7 +68,7 @@ Writes only succeed if the file has not changed since it was read, and retry oth
 
 The Worker checks the visitor's IP address before anything else, including before serving the page. Anything not on the list gets a 403, and an empty list lets nobody in. Writes must also come from the board's own page, so another website open in a browser at home can't change it.
 
-There are no accounts. Anyone on your home network can read and edit everything, and the name on a comment is whatever they type.
+There are no accounts. Anyone on your home network can read and edit everything, and the name on a comment or reaction is whatever that device is set to.
 
 ## Deploy
 

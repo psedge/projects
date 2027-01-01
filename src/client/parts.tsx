@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
-import type { Room } from "../shared/types";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { findUrls, type Room } from "../shared/types";
 
 const PATHS = {
   plus: "M12 5v14M5 12h14",
@@ -12,6 +12,7 @@ const PATHS = {
   sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5",
   moon: "M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z",
   arrow: "M7 17L17 7M9 7h8v8",
+  settings: "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM8 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   check: "M5 12.5l4.5 4.5L19 7.5",
 } as const;
 
@@ -19,6 +20,16 @@ export const Icon = ({ name, size = 18 }: { name: keyof typeof PATHS; size?: num
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 );
+
+/** Turns links in plain text into anchors. React escapes everything else. */
+export function Linked({ text }: { text: string }) {
+  const urls = findUrls(text);
+  if (!urls.length) return <>{text}</>;
+  const pattern = new RegExp(`(${urls.toSorted((a, b) => b.length - a.length).map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
+  return <>{text.split(pattern).map((part, i) => i % 2
+    ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part.replace(/^https?:\/\/(www\.)?/, "")}</a>
+    : <Fragment key={i}>{part}</Fragment>)}</>;
+}
 
 export const Effort = ({ points }: { points: number }) => (
   <span className="effort" title="Effort">{points} {points === 1 ? "pt" : "pts"}</span>

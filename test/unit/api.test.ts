@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Board, Card, Comment, Plan, Thread } from "../../src/shared/types";
+import type { Board, Card, Comment, Plan, Respondable, Thread } from "../../src/shared/types";
 
 const ORIGIN = "https://projects.test";
 const PNG = Uint8Array.from(
@@ -196,17 +196,54 @@ describe("plans", () => {
     expect(find((await ok<Changed>(call("DELETE", `${todos}/b`))).board, id).todo).toBeUndefined();
   });
 
-  it("marks mood pictures with reactions and one short note", async () => {
+  it("takes named reactions and several comments, on pictures and on posts", async () => {
     const { id } = await add("Hall");
     const { key } = await ok<{ key: string }>(call("POST", `/api/cards/${id}/media`, PNG));
     const { plan } = await ok<Changed>(call("POST", `/api/cards/${id}/pictures`, { section: "mood", images: [{ key, width: 1, height: 1 }] }));
-    const path = `/api/cards/${id}/pictures/${plan.mood[0]!.id}`;
-    await ok(call("PATCH", path, { thinking: true }));
-    await ok(call("PATCH", path, { heart: true, note: "Love\nthis" }));
-    expect((await ok<Changed>(call("PATCH", path, { note: "Too dark" }))).plan.mood[0]).toMatchObject({ reactions: ["heart", "thinking"], note: "Too dark" });
-    expect((await ok<Changed>(call("PATCH", path, { heart: false }))).plan.mood[0]).toMatchObject({ reactions: ["thinking"], note: "Too dark" });
-    for (const bad of [{ heart: 1 }, { note: "x".repeat(141) }]) expect((await call("PATCH", path, bad)).status).toBe(400);
-    expect((await call("PATCH", `/api/cards/${id}/pictures/zzz`, { star: true })).status).toBe(404);
+    const { thread } = await ok<{ thread: Thread }>(call("POST", `/api/cards/${id}/comments`, { body: "A post", author: "Sam" }));
+    for (const item of [`pictures/${plan.mood[0]!.id}`, `comments/${thread.entries[0]!.id}`]) {
+      const path = `/api/cards/${id}/${item}`;
+      const go = async (...args: [string, string, unknown?]) => {
+        const r = await ok<{ plan?: Plan; thread?: Thread }>(call(...args));
+        return (r.plan?.mood[0] ?? r.thread!.entries[0]) as Respondable;
+      };
+      expect((await go("PATCH", path, { heart: true })).marks).toEqual({ heart: ["Someone"] });
+      // Putting a name to it replaces the nameless one, and a repeat changes nothing.
+      await go("PATCH", path, { heart: true, author: "Robin" });
+      await go("PATCH", path, { heart: true, author: "Robin" });
+      expect((await go("PATCH", path, { heart: true, star: true, author: "Sam" })).marks).toEqual({ heart: ["Robin", "Sam"], star: ["Sam"] });
+      expect((await go("PATCH", path, { heart: false, author: "Robin" })).marks!.heart).toEqual(["Sam"]);
+
+      await go("POST", `${path}/replies`, { id: "a", author: "Robin", body: "Love\nthis" });
+      expect((await go("POST", `${path}/replies`, { id: "b", body: "Too dark" })).replies).toMatchObject([{ author: "Robin", body: "Love this" }, { author: "Someone", body: "Too dark" }]);
+      expect((await go("DELETE", `${path}/replies/a`)).replies).toMatchObject([{ id: "b" }]);
+
+      expect((await call("PATCH", path, { heart: 1 })).status).toBe(400);
+      expect((await call("POST", `${path}/replies`, { id: "b", body: "Again" })).status).toBe(409);
+      for (const bad of ["", "x".repeat(301)]) expect((await call("POST", `${path}/replies`, { body: bad })).status).toBe(400);
+      expect((await call("DELETE", `${path}/replies/zzz`)).status).toBe(404);
+      expect((await call("PATCH", `${path}zzz`, { star: true })).status).toBe(404);
+    }
+  });
+
+  it("keeps reactions and notes saved before they had names", async () => {
+    const { id } = await add("Lamp");
+    const old = { id: "p", key: "k", width: 1, height: 1, title: "", source: "", reactions: ["star"], note: "Not sure about wood" };
+    await env.BUCKET.put(`db/plans/${id}.json`, JSON.stringify({ mockups: [], mood: [old], space: null }));
+    const note = { author: "Someone", body: "Not sure about wood" };
+    const read = await ok<Plan>(call("GET", `/api/cards/${id}/plan`));
+    expect(read.mood[0]).toMatchObject({ marks: { star: ["Someone"] }, replies: [note] });
+    const path = `/api/cards/${id}/pictures/p`;
+    await ok(call("PATCH", path, { star: true, author: "Robin" }));
+    const { plan } = await ok<Changed>(call("POST", `${path}/replies`, { author: "Robin", body: "Me neither" }));
+    expect(plan.mood[0]).toMatchObject({ marks: { star: ["Robin"] }, replies: [note, { body: "Me neither" }] });
+    expect(plan.mood[0]).not.toHaveProperty("note");
+  });
+
+  it("records who moved a card", async () => {
+    const { id } = await add("Shelf");
+    await ok(call("POST", `/api/cards/${id}/move`, { status: "doing", author: "Robin" }));
+    expect((await ok<Thread>(call("GET", `/api/cards/${id}/thread`))).entries).toMatchObject([{ from: "idea", to: "doing", author: "Robin" }]);
   });
 
   it("lists a Pinterest board, then copies only the chosen pin", async () => {

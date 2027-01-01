@@ -1,31 +1,25 @@
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  findUrls, LIMITS, POINTS, STATUSES, STATUS_LABEL,
+  findUrls, LIMITS, NOBODY, POINTS, STATUSES, STATUS_LABEL,
   type Board, type Card, type Comment, type Entry, type Image, type LinkPreview, type Plan, type Status, type Thread,
 } from "../shared/types";
 import { api, type CardPatch } from "./api";
 import { Lightbox, type Zoomed } from "./Lightbox";
 import { Measurements } from "./Measurements";
 import { Pictures } from "./Pictures";
+import { useMyName } from "./me";
+import { Responses } from "./Responses";
 import { Todos } from "./Todos";
-import { Editable, GrowingText, Icon, RoomPicker, Segmented } from "./parts";
-import { ago, fullDate, mediaUrl, prepareImage, useStored, type Draft } from "./util";
+import { Editable, GrowingText, Icon, Linked, RoomPicker, Segmented } from "./parts";
+import { ago, fullDate, mediaUrl, prepareImage, type Draft } from "./util";
 
 export type Change = <T extends { board: Board }>(optimistic: null, request: () => Promise<T>) => Promise<T | null>;
 
-/** Shows a change to the plan at once, then saves it. */
-export type EditPlan = (next: (plan: Plan) => Plan, request: () => Promise<{ board: Board; plan: Plan }>) => Promise<void>;
-
-/** Turns links in plain text into anchors. React escapes everything else. */
-function Linked({ text }: { text: string }) {
-  const urls = findUrls(text);
-  if (!urls.length) return <>{text}</>;
-  const pattern = new RegExp(`(${urls.toSorted((a, b) => b.length - a.length).map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
-  return <>{text.split(pattern).map((part, i) => i % 2
-    ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part.replace(/^https?:\/\/(www\.)?/, "")}</a>
-    : <Fragment key={i}>{part}</Fragment>)}</>;
-}
+/** Shows a change at once, then saves it. */
+type Edit<T, Answer> = (next: (now: T) => T, request: () => Promise<Answer>) => Promise<void>;
+export type EditPlan = Edit<Plan, { board: Board; plan: Plan }>;
+type EditThread = Edit<Thread, { board: Board; thread: Thread }>;
 
 const Preview = ({ link }: { link: LinkPreview }) => (
   <a className="preview" href={link.url} target="_blank" rel="noreferrer noopener" data-bare={!link.captured || undefined}>
@@ -42,7 +36,7 @@ const Preview = ({ link }: { link: LinkPreview }) => (
   </a>
 );
 
-function CommentView({ comment, onZoom, onDelete }: { comment: Comment; onZoom: (image: Image) => void; onDelete: () => void }) {
+function CommentView({ cardId, comment, edit, onZoom, onDelete }: { cardId: string; comment: Comment; edit: EditThread; onZoom: (image: Image) => void; onDelete: () => void }) {
   const [sure, setSure] = useState(false);
   return (
     <div className="comment">
@@ -64,14 +58,16 @@ function CommentView({ comment, onZoom, onDelete }: { comment: Comment; onZoom: 
         </div>
       )}
       {comment.links.map((link) => <Preview key={link.url} link={link} />)}
+      <Responses item={comment} label={`${comment.author}'s post`} path={`${cardId}/comments/${comment.id}`} render={(text) => <Linked text={text} />}
+        save={(next, request) => void edit((t) => ({ entries: t.entries.map((e) => (e.kind === "comment" && e.id === comment.id ? next(e) : e)) }), request)} />
     </div>
   );
 }
 
-function Composer({ cardId, change, onPosted, onError }: {
-  cardId: string; change: Change; onPosted: (thread: Thread) => void; onError: (message: string) => void;
+function Composer({ cardId, change, onPosted, onError, onSettings }: {
+  onSettings: () => void; cardId: string; change: Change; onPosted: (thread: Thread) => void; onError: (message: string) => void;
 }) {
-  const [author, setAuthor] = useStored("projects:name", "");
+  const name = useMyName();
   const [text, setText] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
@@ -100,7 +96,7 @@ function Composer({ cardId, change, onPosted, onError }: {
     setBusy(true);
     const result = await change(null, async () => {
       const images = await Promise.all(drafts.map(async (d) => ({ ...(await api.upload(cardId, d.blob)), width: d.width, height: d.height })));
-      return api.comment(cardId, { author, body: text.trim(), images });
+      return api.comment(cardId, { body: text.trim(), images });
     });
     setBusy(false);
     if (!result) return;
@@ -143,7 +139,7 @@ function Composer({ cardId, change, onPosted, onError }: {
         <input ref={picker} type="file" accept="image/*,.heic,.heif" multiple hidden data-testid="image-input"
           onChange={(e) => { void attach([...e.target.files!]); e.target.value = ""; }} />
         <button type="button" className="icon-button" aria-label="Attach images" disabled={busy} onClick={() => picker.current!.click()}><Icon name="image" /></button>
-        <input className="author" value={author} maxLength={LIMITS.author} placeholder="Your name" aria-label="Your name" onChange={(e) => setAuthor(e.target.value)} />
+        <button type="button" className="author" onClick={onSettings}>{name ? `Posting as ${name}` : "Set your name"}</button>
         <button className="button primary" type="submit" disabled={busy || (!text.trim() && !drafts.length)}>{busy ? "Posting…" : "Post"}</button>
       </div>
     </form>
@@ -154,8 +150,8 @@ const LIVE_MS = 4000;
 
 type Tab = "thread" | "mockups" | "mood" | "measure";
 
-export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRoom, onClose, onError }: {
-  card: Card; board: Board; change: Change; onPatch: (patch: CardPatch) => void; onMove: (status: Status) => void;
+export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRoom, onClose, onError, onSettings }: {
+  onSettings: () => void; card: Card; board: Board; change: Change; onPatch: (patch: CardPatch) => void; onMove: (status: Status) => void;
   onDelete: () => void; onAddRoom: (name: string) => Promise<string | null>; onClose: () => void; onError: (message: string) => void;
 }) {
   const [thread, setThread] = useState<Thread | null>(null);
@@ -165,13 +161,14 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
   const [tab, setTab] = useState<Tab>("thread");
   const panel = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const saving = useRef(0);
   const room = board.rooms.find((r) => r.id === card.roomId)!;
 
   useEffect(() => {
     let current = true;
     const timer = setTimeout(() => {
       // Queued behind any pending move, so its history entry is included.
-      api.thread(card.id).then((t) => current && setThread(t)).catch((e: Error) => current && onError(e.message));
+      api.thread(card.id).then((t) => current && !saving.current && setThread(t)).catch((e: Error) => current && onError(e.message));
     }, thread ? 350 : 0);
     return () => { current = false; clearTimeout(timer); };
   }, [card.id, card.comments, card.statusAt]);
@@ -179,18 +176,20 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
   // Counts changes made here, so a slower answer from before one is thrown away.
   const edits = useRef(0);
   const keepPlan = (next: Plan) => { edits.current++; setPlan(next); };
-  const saving = useRef(0);
-  const editPlan: EditPlan = async (next, request) => {
+  const edit = async <T,>(set: typeof setPlan | typeof setThread, next: (now: T) => T, request: () => Promise<{ board: Board }>, read: (answer: never) => T, fetchIt: () => Promise<T>) => {
+    const put = set as React.Dispatch<React.SetStateAction<T | null>>;
     saving.current++;
     edits.current++;
-    setPlan((p) => p && next(p));
+    put((now) => now && next(now));
     const result = await change(null, request);
     edits.current++;
     if (--saving.current) return; // A later change is on its way, and its answer will include this one.
-    if (result) return setPlan(result.plan);
-    const truth = await api.plan(card.id).catch(() => null);
-    if (truth && !saving.current) setPlan(truth);
+    if (result) return put(read(result as never));
+    const truth = await fetchIt().catch(() => null);
+    if (truth && !saving.current) put(truth);
   };
+  const editPlan: EditPlan = (next, request) => edit(setPlan, next, request, (a: { plan: Plan }) => a.plan, () => api.plan(card.id));
+  const editThread: EditThread = (next, request) => edit(setThread, next, request, (a: { thread: Thread }) => a.thread, () => api.thread(card.id));
   const keepThread = (next: Thread) => { edits.current++; setThread(next); };
 
   useEffect(() => {
@@ -230,8 +229,8 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
   };
 
   const entry = (e: Entry) => e.kind === "move" ? (
-    <p className="moved"><span>{STATUS_LABEL[e.from]}</span> to <strong>{STATUS_LABEL[e.to]}</strong> <time dateTime={e.at} title={fullDate(e.at)}>{ago(e.at)}</time></p>
-  ) : <CommentView comment={e} onZoom={setZoomed} onDelete={() => void remove(e)} />;
+    <p className="moved"><span>{STATUS_LABEL[e.from]}</span> to <strong>{STATUS_LABEL[e.to]}</strong> <time dateTime={e.at} title={fullDate(e.at)}>{ago(e.at)}</time>{e.author && e.author !== NOBODY && <> by {e.author}</>}</p>
+  ) : <CommentView cardId={card.id} comment={e} edit={editThread} onZoom={setZoomed} onDelete={() => void remove(e)} />;
 
   const posted = thread?.entries.reduce((n, e) => n + (e.kind === "comment" ? e.images.length : 0), 0) ?? 0;
   const count = (label: string, n: number) => <>{label}{n > 0 && <span className="chip-count"> {n}</span>}</>;
@@ -286,7 +285,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
             ) : card.comments > 0 && <div className="thread-loading" aria-label="Loading thread" />}
             <div ref={end} />
           </section>
-          <Composer cardId={card.id} change={change} onError={onError} onPosted={(t) => {
+          <Composer onSettings={onSettings} cardId={card.id} change={change} onError={onError} onPosted={(t) => {
             keepThread(t);
             setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 260);
           }} /></>}

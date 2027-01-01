@@ -1,6 +1,6 @@
 import {
-  BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, PAINTS, POINTS, REACTIONS, SHAPES, SPACE_DEFAULTS, STATUSES, TINTS,
-  type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Section, type Space, type Status, type Surface, type Thread,
+  BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, NOBODY, PAINTS, POINTS, REACTIONS, SHAPES, SPACE_DEFAULTS, STATUSES, TINTS,
+  type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Reply, type Respondable, type Section, type Space, type Status, type Surface, type Thread,
 } from "../shared/types";
 import type { Env } from "./index";
 import { readLimited, storeImage } from "./media";
@@ -148,10 +148,32 @@ function addPictures(plan: Plan, section: Section, added: Picture[]): void {
   plan[section].push(...added);
 }
 
+const authorOf = (input: Input) => text(input.author, "Name", LIMITS.author) || NOBODY;
+
+/** Changes the reactions or comments on a mood board picture or a thread post. */
+async function respond(bucket: R2Bucket, id: string, kind: string, itemId: string, change: (item: Respondable) => void): Promise<Response> {
+  const { board } = await readBoard(bucket);
+  cardIn(board, id);
+  if (kind === "pictures") {
+    const { doc: plan } = await changePlan(bucket, id, (p) => {
+      const picture = p.mood.find((x) => x.id === itemId);
+      if (!picture) throw new HttpError(404, "That picture is no longer on the mood board.");
+      change(picture);
+    });
+    return json({ board, plan });
+  }
+  const { doc: thread } = await changeThread(bucket, id, (t) => {
+    const post = t.entries.find((e): e is Comment => e.kind === "comment" && e.id === itemId);
+    if (!post) throw new HttpError(404, "That post is no longer in the thread.");
+    change(post);
+  });
+  return json({ board, thread });
+}
+
 export async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
   const bucket = env.BUCKET;
-  const [, , resource, id, sub, subId] = url.pathname.split("/");
-  const route = `${request.method} ${resource}${id ? "/:id" : ""}${sub ? `/${sub}` : ""}${subId ? "/:sub" : ""}`;
+  const [, , resource, id, sub, subId, leaf, leafId] = url.pathname.split("/");
+  const route = `${request.method} ${resource}${id ? "/:id" : ""}${sub ? `/${sub}` : ""}${subId ? "/:sub" : ""}${leaf ? `/${leaf}` : ""}${leafId ? "/:leaf" : ""}`;
 
   switch (route) {
     case "GET board": {
@@ -199,6 +221,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     case "POST cards/:id/move": {
       const input = await body(request);
       const to = oneOf(input.status, STATUSES, "Status");
+      authorOf(input); // Refuse a bad name before anything moves.
       const beforeId = typeof input.beforeId === "string" ? input.beforeId : null;
       const { doc, result: from } = await changeBoard(bucket, (board) => {
         const card = cardIn(board, id!);
@@ -209,7 +232,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       });
       if (from !== to) {
         await changeThread(bucket, id!, (t) => {
-          t.entries.push({ kind: "move", id: crypto.randomUUID(), at: new Date().toISOString(), from, to });
+          t.entries.push({ kind: "move", id: crypto.randomUUID(), at: new Date().toISOString(), from, to, author: authorOf(input) });
         });
       }
       return json({ board: doc });
@@ -243,7 +266,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       const message = text(input.body, "Comment", LIMITS.body);
       const images = parseImages(input.images, id!);
       if (!message && !images.length) throw new HttpError(400, "Write something or add an image.");
-      const author = text(input.author, "Name", LIMITS.author) || "Someone";
+      const author = authorOf(input);
       const config = { allowPrivate: env.PREVIEW_ALLOW_PRIVATE === "1", ownHost: url.host };
       const links = await Promise.all(
         findUrls(message).slice(0, LIMITS.linksPerComment).map((l) => capturePreview(bucket, id!, l, config)),
@@ -310,22 +333,43 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       return json({ board, plan });
     }
 
-    case "PATCH cards/:id/pictures/:sub": {
+    case "PATCH cards/:id/pictures/:sub":
+    case "PATCH cards/:id/comments/:sub": {
       const input = await body(request);
-      const { board } = await readBoard(bucket);
-      cardIn(board, id!);
-      const { doc: plan } = await changePlan(bucket, id!, (p) => {
-        const picture = p.mood.find((x) => x.id === subId);
-        if (!picture) throw new HttpError(404, "That picture is no longer on the mood board.");
-        if ("note" in input) picture.note = text(input.note, "Note", LIMITS.note).replace(/\s+/g, " ");
+      const name = authorOf(input);
+      return respond(bucket, id!, sub!, subId!, (item) => {
         // Each reaction is switched on its own, so two people reacting at once both count.
-        const on = new Set(picture.reactions);
         for (const r of REACTIONS) {
-          if (r in input) { if (oneOf(input[r], [true, false], "Reaction")) on.add(r); else on.delete(r); }
+          if (!(r in input)) continue;
+          const on = oneOf(input[r], [true, false], "Reaction");
+          // A reaction left without a name is taken over by the next person to add theirs.
+          const names = (item.marks?.[r] ?? []).filter((n) => n !== name && !(on && n === NOBODY));
+          item.marks = { ...item.marks, [r]: on ? [...names, name] : names };
         }
-        picture.reactions = REACTIONS.filter((r) => on.has(r));
       });
-      return json({ board, plan });
+    }
+
+    case "POST cards/:id/pictures/:sub/replies":
+    case "POST cards/:id/comments/:sub/replies": {
+      const input = await body(request);
+      const reply: Reply = {
+        id: text(input.id, "Id", 40) || crypto.randomUUID(), at: new Date().toISOString(), author: authorOf(input),
+        body: text(input.body, "Comment", LIMITS.reply, true).replace(/\s+/g, " "),
+      };
+      return respond(bucket, id!, sub!, subId!, (item) => {
+        const replies = item.replies ?? [];
+        if (replies.some((r) => r.id === reply.id)) throw new HttpError(409, "That comment is already there.");
+        if (replies.length >= LIMITS.replies) throw new HttpError(409, `That already has ${LIMITS.replies} comments.`);
+        item.replies = [...replies, reply];
+      });
+    }
+
+    case "DELETE cards/:id/pictures/:sub/replies/:leaf":
+    case "DELETE cards/:id/comments/:sub/replies/:leaf": {
+      return respond(bucket, id!, sub!, subId!, (item) => {
+        if (!item.replies?.some((r) => r.id === leafId)) throw new HttpError(404, "That comment is already gone.");
+        item.replies = item.replies.filter((r) => r.id !== leafId);
+      });
     }
 
     case "POST cards/:id/todos": {

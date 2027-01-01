@@ -67,7 +67,29 @@ export interface LinkPreview {
   captured: boolean;
 }
 
-export interface Comment {
+export const REACTIONS = ["heart", "star", "thinking"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+/** Stands in for a device that has not been given a name. */
+export const NOBODY = "Someone";
+
+/** A one-line comment under a picture or a post. */
+export interface Reply {
+  id: string;
+  /** Empty when it was written before times were kept. */
+  at: string;
+  author: string;
+  body: string;
+}
+
+/** Anything people can react to and comment on. */
+export interface Respondable {
+  /** Who reacted, by name. */
+  marks?: Partial<Record<Reaction, string[]>>;
+  replies?: Reply[];
+}
+
+export interface Comment extends Respondable {
   kind: "comment";
   id: string;
   at: string;
@@ -83,6 +105,7 @@ export interface Move {
   at: string;
   from: Status;
   to: Status;
+  author?: string;
 }
 
 export type Entry = Comment | Move;
@@ -91,18 +114,12 @@ export interface Thread {
 }
 
 /** A picture in the mock-ups or the mood board. Ours to keep, wherever it came from. */
-export interface Picture extends Image {
+export interface Picture extends Image, Respondable {
   id: string;
   title: string;
   /** The page it was pulled from, or empty for an upload. */
   source: string;
-  /** Mood board only. Shared by the household, because nobody logs in. */
-  reactions?: Reaction[];
-  note?: string;
 }
-
-export const REACTIONS = ["heart", "star", "thinking"] as const;
-export type Reaction = (typeof REACTIONS)[number];
 
 export interface Todo {
   id: string;
@@ -179,6 +196,17 @@ export interface Plan {
   todos: Todo[];
 }
 
+/** Brings a saved plan up to date: to-dos came later, and pictures once had unnamed reactions and a single note. */
+export function upgradePlan(saved: Omit<Plan, "todos"> & { todos?: Todo[] }): Plan {
+  const mood = saved.mood.map((p) => {
+    const { reactions, note, ...picture } = p as Picture & { reactions?: Reaction[]; note?: string };
+    if (reactions?.length) picture.marks = { ...Object.fromEntries(reactions.map((r) => [r, [NOBODY]])), ...picture.marks };
+    if (note) picture.replies = [{ id: "note", at: "", author: NOBODY, body: note }, ...(picture.replies ?? [])];
+    return picture;
+  });
+  return { ...saved, mood, todos: saved.todos ?? [] };
+}
+
 /** A pin offered from a Pinterest board, not yet copied. */
 export interface PinChoice {
   url: string;
@@ -188,7 +216,8 @@ export interface PinChoice {
 
 export const LIMITS = {
   pictures: 120,
-  note: 140,
+  reply: 300,
+  replies: 60,
   todos: 100,
   todo: 200,
   blocks: 40,

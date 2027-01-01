@@ -1,4 +1,5 @@
-import type { Board, Image, PinChoice, Plan, Reaction, Section, Space, Status, Thread, Todo } from "../shared/types";
+import type { Board, Image, PinChoice, Plan, Reaction, Reply, Section, Space, Status, Thread, Todo } from "../shared/types";
+import { myName } from "./me";
 
 export class ApiError extends Error {}
 
@@ -44,18 +45,20 @@ export const api = {
   addCard: (card: CardInput) => send<Made>("POST", "/api/cards", card),
   patchCard: (id: string, patch: CardPatch) => send<Changed>("PATCH", `/api/cards/${id}`, patch),
   moveCard: (id: string, status: Status, beforeId: string | null) =>
-    send<Changed>("POST", `/api/cards/${id}/move`, { status, beforeId }),
+    send<Changed>("POST", `/api/cards/${id}/move`, { status, beforeId, author: myName() }),
   deleteCard: (id: string) => send<Changed>("DELETE", `/api/cards/${id}`),
   thread: (id: string) => send<Thread>("GET", `/api/cards/${id}/thread`),
   upload: (id: string, file: Blob) => send<{ key: string }>("POST", `/api/cards/${id}/media`, file),
-  comment: (id: string, comment: { author: string; body: string; images: Image[] }) =>
-    send<Posted>("POST", `/api/cards/${id}/comments`, comment),
+  comment: (id: string, comment: { body: string; images: Image[] }) =>
+    send<Posted>("POST", `/api/cards/${id}/comments`, { ...comment, author: myName() }),
   deleteComment: (id: string, commentId: string) => send<Posted>("DELETE", `/api/cards/${id}/comments/${commentId}`),
   plan: (id: string) => send<Plan>("GET", `/api/cards/${id}/plan`),
   addPictures: (id: string, section: Section, images: Image[]) => send<Planned>("POST", `/api/cards/${id}/pictures`, { section, images }),
   deletePicture: (id: string, pictureId: string) => send<Planned>("DELETE", `/api/cards/${id}/pictures/${pictureId}`),
-  markPicture: (id: string, pictureId: string, mark: Partial<Record<Reaction, boolean>> & { note?: string }) =>
-    send<Planned>("PATCH", `/api/cards/${id}/pictures/${pictureId}`, mark),
+  /** `path` is a mood board picture ("1/pictures/…") or a thread post ("1/comments/…"). */
+  react: <T>(path: string, reaction: Reaction, on: boolean) => send<T>("PATCH", `/api/cards/${path}`, { author: myName(), [reaction]: on }),
+  reply: <T>(path: string, reply: Reply) => send<T>("POST", `/api/cards/${path}/replies`, reply),
+  deleteReply: <T>(path: string, replyId: string) => send<T>("DELETE", `/api/cards/${path}/replies/${replyId}`),
   addTodo: (id: string, todo: Todo) => send<Planned>("POST", `/api/cards/${id}/todos`, todo),
   patchTodo: (id: string, todoId: string, patch: Partial<Pick<Todo, "text" | "done">>) => send<Planned>("PATCH", `/api/cards/${id}/todos/${todoId}`, patch),
   deleteTodo: (id: string, todoId: string) => send<Planned>("DELETE", `/api/cards/${id}/todos/${todoId}`),

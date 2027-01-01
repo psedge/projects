@@ -1,4 +1,4 @@
-import type { Board, Plan, Thread } from "../shared/types";
+import { upgradePlan, type Board, type Plan, type Thread } from "../shared/types";
 
 /**
  * R2 as a small document database.
@@ -88,12 +88,12 @@ const emptyPlan = (): Plan => ({ mockups: [], mood: [], space: null, todos: [] }
 
 export async function readPlan(bucket: R2Bucket, id: string): Promise<Plan> {
   const object = await bucket.get(planKey(id));
-  return { ...emptyPlan(), ...(await object?.json<Plan>()) };
+  return object ? upgradePlan(await object.json<Plan>()) : emptyPlan();
 }
 
 export const changePlan = <R>(bucket: R2Bucket, id: string, change: (plan: Plan) => R) =>
   mutate(bucket, planKey(id), emptyPlan, (plan) => {
-    plan.todos ??= []; // Plans saved before to-do lists existed lack one.
+    Object.assign(plan, upgradePlan(plan));
     return change(plan);
   });
 

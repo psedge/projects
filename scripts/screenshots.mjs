@@ -76,8 +76,17 @@ try {
     if (done) await call("PATCH", `/api/cards/${ids.kitchen}/todos/${plan.todos.at(-1).id}`, { done });
   }
   const { mood } = await (await fetch(`${BASE}/api/cards/${ids.kitchen}/plan`)).json();
-  const marks = [[9, { heart: true }], [8, { heart: true, star: true, note: "For the blind" }], [7, { star: true }], [6, { thinking: true, note: "Too pale next to oak?" }], [2, { heart: true, note: "This light" }], [0, { star: true }]];
-  for (const [i, mark] of marks) await call("PATCH", `/api/cards/${ids.kitchen}/pictures/${mood[i].id}`, mark);
+  const marks = [
+    [9, { heart: ["Robin", "Sam"] }, [["Sam", "This is it"], ["Robin", "Plates on show, yes"]]], [8, { heart: ["Sam"], star: ["Robin"] }, [["Robin", "For the blind"]]],
+    [7, { star: ["Sam"] }, []], [6, { thinking: ["Robin"] }, [["Robin", "Too pale next to oak?"]]], [2, { heart: ["Robin"] }, [["Sam", "This light"]]], [0, { star: ["Robin"] }, []],
+  ];
+  const respond = async (path, reactions, replies) => {
+    for (const [r, names] of Object.entries(reactions)) for (const author of names) await call("PATCH", path, { [r]: true, author });
+    for (const [author, body] of replies) await call("POST", `${path}/replies`, { author, body });
+  };
+  for (const [i, reactions, replies] of marks) await respond(`/api/cards/${ids.kitchen}/pictures/${mood[i].id}`, reactions, replies);
+  const { entries } = await (await fetch(`${BASE}/api/cards/${ids.kitchen}/thread`)).json();
+  await respond(`/api/cards/${ids.kitchen}/comments/${entries[0].id}`, { heart: ["Sam"], thinking: ["Robin"] }, [["Sam", "Does it come in brass?"], ["Robin", "Brass is £40 more"]]);
   const block = (name, paint, width, depth, height, left, back, up = 0) => ({ id: name, name, paint, width, depth, height, left, back, up });
   await call("PUT", `/api/cards/${ids.kitchen}/space`, { width: 420, depth: 340, height: 240, blocks: [
     block("Sink run", "putty", 300, 62, 90, 60, 0), block("Fridge", "sky", 60, 65, 185, 0, 0),
@@ -88,6 +97,7 @@ try {
   const browser = await chromium.launch({ channel: process.env.CI ? undefined : "chrome", args: ["--enable-unsafe-swiftshader"] });
   const open = async (options = {}) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5, ...options });
+    await page.addInitScript(() => localStorage.setItem("projects:name", "Robin"));
     // The pretend shop runs on this machine. Show a believable address instead.
     await page.route("**/thread", async (route) => {
       const response = await route.fetch();

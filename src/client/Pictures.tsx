@@ -1,10 +1,11 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { LIMITS, REACTIONS, type Comment, type Picture, type PinChoice, type Plan, type Reaction, type Section, type Thread } from "../shared/types";
 import { api } from "./api";
 import type { Change, EditPlan } from "./Detail";
 import type { Zoomed } from "./Lightbox";
-import { Icon, Segmented } from "./parts";
+import { Icon, Linked, Segmented } from "./parts";
+import { EMOJI, Responses } from "./Responses";
 import { mediaUrl, prepareImage } from "./util";
 
 type Props = {
@@ -12,33 +13,15 @@ type Props = {
   onPlan: (plan: Plan) => void; onZoom: (image: Zoomed) => void; onError: (message: string) => void;
 };
 
-const EMOJI: Record<Reaction, string> = { heart: "❤️", star: "⭐", thinking: "🤔" };
 type Order = "newest" | "reactions";
-/** Hearts first, then stars, then thinking. A picture with more of them wins a tie. */
-const rank = (p: Picture) => REACTIONS.reduce((n, r, i) => n + (p.reactions?.includes(r) ? 4 >> i : 0), 0);
-
-/** One line, saved on Enter or when you click away. */
-function Note({ value, label, onSave }: { value: string; label: string; onSave: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  const typing = useRef(false);
-  const cancelled = useRef(false);
-  useEffect(() => { if (!typing.current) setDraft(value); }, [value]);
-  return (
-    <input className="note" value={draft} maxLength={LIMITS.note} placeholder="Add a comment" aria-label={label} title={draft}
-      onChange={(e) => setDraft(e.target.value)} onFocus={() => { typing.current = true; }}
-      onBlur={() => {
-        typing.current = false;
-        const next = draft.trim();
-        if (cancelled.current) setDraft(value);
-        else if (next !== value) onSave(next);
-        cancelled.current = false;
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") { e.stopPropagation(); cancelled.current = true; e.currentTarget.blur(); }
-        if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
-      }} />
-  );
-}
+/** Most hearts first, then most stars, then most thinking. */
+const byReaction = (a: Picture, b: Picture) => {
+  for (const r of REACTIONS) {
+    const more = (b.marks?.[r]?.length ?? 0) - (a.marks?.[r]?.length ?? 0);
+    if (more) return more;
+  }
+  return 0;
+};
 
 /** The mock-ups gallery and the mood board: the same wall of pictures, filled differently. */
 export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, onZoom, onError }: Props) {
@@ -52,10 +35,10 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
   const [only, setOnly] = useState<Reaction | null>(null);
   const [order, setOrder] = useState<Order>("newest");
   const all = plan[section];
-  const marked = (r: Reaction) => all.filter((p) => p.reactions?.includes(r)).length;
+  const marked = (r: Reaction) => all.filter((p) => p.marks?.[r]?.length).length;
   const filter = only && marked(only) ? only : null; // Taking off the last one lifts the filter.
-  const shown = all.toReversed().filter((p) => !filter || p.reactions?.includes(filter));
-  const pictures = order === "reactions" ? shown.toSorted((a, b) => rank(b) - rank(a)) : shown;
+  const shown = all.toReversed().filter((p) => !filter || p.marks?.[filter]?.length);
+  const pictures = order === "reactions" ? shown.toSorted(byReaction) : shown;
   const posted = mood ? [] : (thread?.entries ?? []).filter((e): e is Comment => e.kind === "comment").flatMap((c) => c.images).toReversed();
 
   const upload = async (files: Iterable<File>) => {
@@ -99,13 +82,6 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
     const result = await change(null, () => api.take(cardId, choice));
     if (result) onPlan(result.plan);
     setTaken(({ [choice.url]: _, ...rest }) => (result ? { ...rest, [choice.url]: "done" } : rest));
-  };
-
-  const mark = (picture: Picture, change: { note: string } | { reaction: Reaction; on: boolean }) => {
-    const next = (p: Picture): Picture => "note" in change ? { ...p, note: change.note }
-      : { ...p, reactions: REACTIONS.filter((r) => (r === change.reaction ? change.on : p.reactions?.includes(r))) };
-    void edit((p) => ({ ...p, mood: p.mood.map((x) => (x.id === picture.id ? next(x) : x)) }),
-      () => api.markPicture(cardId, picture.id, "note" in change ? change : { [change.reaction]: change.on }));
   };
 
   const remove = async (picture: Picture) => {
@@ -173,14 +149,9 @@ export function Pictures({ cardId, plan, section, thread, change, edit, onPlan, 
               </button>
               <button className="wall-remove" aria-label={`Remove ${p.title || "picture"}`} onClick={() => void remove(p)}><Icon name="close" size={14} /></button>
               {mood && (
-                <figcaption data-marked={Boolean(p.reactions?.length) || undefined}>
-                  <Note value={p.note ?? ""} label={`Comment on ${p.title || "picture"}`} onSave={(note) => mark(p, { note })} />
-                  <span className="reacts">
-                    {REACTIONS.map((r) => {
-                      const on = p.reactions?.includes(r) ?? false;
-                      return <button key={r} type="button" className="emoji" aria-pressed={on} aria-label={r} title={r} onClick={() => mark(p, { reaction: r, on: !on })}>{EMOJI[r]}</button>;
-                    })}
-                  </span>
+                <figcaption>
+                  <Responses compact item={p} label={p.title || "picture"} path={`${cardId}/pictures/${p.id}`} render={(text) => <Linked text={text} />}
+                    save={(next, request) => void edit((plan) => ({ ...plan, mood: plan.mood.map((x) => (x.id === p.id ? next(x) : x)) }), request)} />
                 </figcaption>
               )}
             </motion.figure>

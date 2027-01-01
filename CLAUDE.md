@@ -49,7 +49,10 @@ If you see that error, another session has the browser. Don't kill it. Use the A
 | Change room | `click` its button. The chosen one is `pressed` |
 | Add a to-do | `fill` "New to-do", then `press_key` Enter |
 | Tick a to-do | `click` the checkbox with its text |
-| Comment in the thread | `fill` "Your name" and "Comment", then `click` "Post" |
+| Set your name | `click` "Settings" at the top right of the board, `fill` "My name" with `Claude`, press Enter. Do this first: a temporary browser profile starts without one |
+| Post in the thread | `fill` "Comment", then `click` "Post" |
+| React to a post or mood picture | `click` its "heart", "star" or "thinking" button |
+| Comment on a post or mood picture | `fill` its "Comment on …" box, then `press_key` Enter |
 | Add a mock-up or mood picture | In that section, `upload_file` on the button "Add photos" |
 | Pull in a pin or web page | On the mood board, `fill` "Link to a picture", press Enter, then `wait_for` the count to go up |
 | Resize the room or a thing in it | `fill` the "Width, cm" style boxes. Each thing repeats the same labels, so match by position in the snapshot |
@@ -93,11 +96,18 @@ jq -n --arg key "$KEY" '{author: "Claude", body: "B. White shelves, oak platform
   | curl -s $BOARD/api/cards/1/comments --data-binary @-
 ```
 
+React and comment the same way on a thread post (`comments/<id>`) or a mood board picture (`pictures/<id>`):
+
+```sh
+curl -s -X PATCH $BOARD/api/cards/1/comments/<id> -d '{"author": "Claude", "star": true}'
+curl -s $BOARD/api/cards/1/comments/<id>/replies -d '{"author": "Claude", "body": "Fits with 4 cm to spare."}'
+```
+
 `PUT /api/cards/1/space` replaces the **whole** room, so send back everything you read along with your change. The fields are in `src/shared/types.ts` (`Space` and `Block`). The routes are in `src/worker/api.ts`.
 
 ## Making a good mock-up
 
-1. Read the thread, mood board and measurements first, and look at the pictures. Reactions say what they like (`heart`, `star`) and what they're unsure of (`thinking`).
+1. Read the thread, mood board and measurements first, and look at the pictures. Reactions (`marks`) say who likes what (`heart`, `star`) and who is unsure (`thinking`), and `replies` say why.
 2. Offer two or three directions that really differ, and say which you'd choose and why.
 3. Build to the real measurements. If one is missing, say what you assumed.
 4. The 3D room suits layout and finishes. For anything it can't draw, build a small web page in `scratch/`, screenshot it, and post that.
@@ -108,4 +118,4 @@ jq -n --arg key "$KEY" '{author: "Claude", body: "B. White shelves, oak platform
 - Run `npm run check` before pushing. After a visible change, run `npm run screenshots` too, and look at the pictures.
 - Pushes to `main` run the checks and then deploy.
 - The look is quiet on purpose: grey, white and ink, square corners, thin lines. Pictures are the only strong colour.
-- Saved data has no migrations. New fields must be optional or get a default when read, as `upgradeSpace` does.
+- Saved data has no migrations. New fields must be optional or get a default when read, as `upgradeSpace` and `upgradePlan` do.
