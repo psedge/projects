@@ -1,4 +1,4 @@
-import type { Board, Image, Status, Thread } from "../shared/types";
+import type { Board, Image, PinChoice, Plan, Section, Space, Status, Thread } from "../shared/types";
 
 export class ApiError extends Error {}
 
@@ -22,6 +22,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 
 type Changed = { board: Board };
 type Made = { board: Board; id: string };
+type Planned = { board: Board; plan: Plan };
 type Posted = { board: Board; thread: Thread };
 
 export type CardInput = { title: string; roomId: string; points: number; status: Status };
@@ -50,6 +51,12 @@ export const api = {
   comment: (id: string, comment: { author: string; body: string; images: Image[] }) =>
     send<Posted>("POST", `/api/cards/${id}/comments`, comment),
   deleteComment: (id: string, commentId: string) => send<Posted>("DELETE", `/api/cards/${id}/comments/${commentId}`),
+  plan: (id: string) => send<Plan>("GET", `/api/cards/${id}/plan`),
+  addPictures: (id: string, section: Section, images: Image[]) => send<Planned>("POST", `/api/cards/${id}/pictures`, { section, images }),
+  deletePicture: (id: string, pictureId: string) => send<Planned>("DELETE", `/api/cards/${id}/pictures/${pictureId}`),
+  pull: (id: string, url: string) => send<Planned | { choices: PinChoice[] }>("POST", `/api/cards/${id}/pins`, { url }),
+  take: (id: string, pin: PinChoice) => send<Planned>("POST", `/api/cards/${id}/pins`, pin),
+  saveSpace: (id: string, space: Space) => send<Planned>("PUT", `/api/cards/${id}/space`, space),
   addRoom: (name: string) => send<Made>("POST", "/api/rooms", { name }),
   patchRoom: (id: string, patch: { name?: string; paint?: string }) => send<Changed>("PATCH", `/api/rooms/${id}`, patch),
   deleteRoom: (id: string) => send<Changed>("DELETE", `/api/rooms/${id}`),

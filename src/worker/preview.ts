@@ -1,5 +1,5 @@
-import type { LinkPreview } from "../shared/types";
-import { readLimited, storeImage } from "./media";
+import type { LinkPreview, Picture, PinChoice } from "../shared/types";
+import { imageSize, readLimited, storeImage } from "./media";
 
 const HTML_LIMIT = 1024 * 1024;
 const IMAGE_LIMIT = 5 * 1024 * 1024;
@@ -169,4 +169,75 @@ export async function capturePreview(
     console.warn("Preview incomplete", host, error instanceof Error ? error.message : error);
   }
   return preview;
+}
+
+/** The feed address for a Pinterest board or profile, or null if the link is something else. */
+export function pinterestFeed(link: string): string | null {
+  const url = new URL(link);
+  if (!/^([a-z]{2,3}\.)?pinterest\.([a-z]{2,3}|com?\.[a-z]{2})$/.test(url.hostname)) return null;
+  const [user, board] = url.pathname.split("/").filter(Boolean);
+  if (!user || ["pin", "ideas", "search", "today", "explore"].includes(user)) return null;
+  const isProfile = !board || board.startsWith("_");
+  return `https://www.pinterest.com/${user}/${isProfile ? "feed" : board}.rss`;
+}
+
+export function parsePinFeed(xml: string): PinChoice[] {
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].flatMap(([, item = ""]) => {
+    const url = item.match(/<link>\s*(https:\/\/[^<\s]+)/)?.[1];
+    const image = item.match(/https:\/\/i\.pinimg\.com\/[\w./-]+/)?.[0];
+    if (!url || !image) return [];
+    const title = clean(decodeEntities(item.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? ""), 120);
+    // The feed lists thumbnails. The same picture is kept at 736 pixels wide.
+    return [{ url: decodeEntities(url), image: image.replace(/\/\d+x\d*\//, "/736x/"), title }];
+  });
+}
+
+type Pulled = { picture: Picture } | { choices: PinChoice[] } | { problem: string };
+
+/** Copies the picture behind a link, or lists what there is to choose from if the link is a board. */
+export async function pullPicture(
+  bucket: R2Bucket, cardId: string, link: string, known: { image: string; title: string } | null,
+  config: { allowPrivate: boolean; ownHost: string },
+): Promise<Pulled> {
+  const options: Options = { ...config, signal: AbortSignal.timeout(TIMEOUT_MS) };
+  try {
+    let image = known?.image ?? "";
+    let title = known?.title ?? "";
+    let bytes: Uint8Array | null = null;
+    if (!image) {
+      let feed = pinterestFeed(link);
+      if (!feed) {
+        const { response, url } = await safeFetch(link, "text/html,application/xhtml+xml,image/*;q=0.8", options);
+        feed = pinterestFeed(url); // A pin.it short link can lead to a board.
+        if (feed) await response.body?.cancel();
+        else if (!response.ok) {
+          await response.body?.cancel();
+          return { problem: "That site would not let us read the page. Save the picture and add it here instead." };
+        } else if (response.headers.get("content-type")?.startsWith("image/")) {
+          bytes = await readLimited(response.body, IMAGE_LIMIT);
+        } else {
+          const meta = await parseMeta(await readHead(response));
+          title = meta.title;
+          if (!meta.image) return { problem: "There is no main picture on that page. Save the one you like and add it here instead." };
+          image = new URL(meta.image, url).href;
+        }
+      }
+      if (feed) {
+        const { response } = await safeFetch(feed, "application/rss+xml,text/xml", options);
+        const xml = response.ok ? await readLimited(response.body, HTML_LIMIT) : null;
+        const choices = xml ? parsePinFeed(new TextDecoder().decode(xml)) : [];
+        return choices.length ? { choices } : { problem: "No pins found. The board may be secret or empty." };
+      }
+    }
+    if (image) {
+      const { response } = await safeFetch(image, "image/avif,image/webp,image/*", options);
+      bytes = response.ok ? await readLimited(response.body, IMAGE_LIMIT) : null;
+    }
+    const key = bytes && (await storeImage(bucket, cardId, bytes));
+    if (!key) return { problem: "That picture could not be copied. It may be too large or an unusual format." };
+    return { picture: { id: crypto.randomUUID(), key, ...imageSize(bytes!), title, source: link } };
+  } catch (error) {
+    console.warn("Pull failed", error instanceof Error ? error.message : error);
+    return { problem: "Could not reach that link." };
+  }
 }

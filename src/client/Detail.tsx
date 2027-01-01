@@ -2,13 +2,16 @@ import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
   findUrls, LIMITS, POINTS, STATUSES, STATUS_LABEL,
-  type Board, type Card, type Comment, type Entry, type Image, type LinkPreview, type Status, type Thread,
+  type Board, type Card, type Comment, type Entry, type Image, type LinkPreview, type Plan, type Status, type Thread,
 } from "../shared/types";
 import { api, type CardPatch } from "./api";
+import { Lightbox, type Zoomed } from "./Lightbox";
+import { Measurements } from "./Measurements";
+import { Pictures } from "./Pictures";
 import { Editable, GrowingText, Icon, RoomPicker, Segmented } from "./parts";
 import { ago, fullDate, mediaUrl, prepareImage, useStored, type Draft } from "./util";
 
-type Change = <T extends { board: Board }>(optimistic: null, request: () => Promise<T>) => Promise<T | null>;
+export type Change = <T extends { board: Board }>(optimistic: null, request: () => Promise<T>) => Promise<T | null>;
 
 /** Turns links in plain text into anchors. React escapes everything else. */
 function Linked({ text }: { text: string }) {
@@ -143,34 +146,17 @@ function Composer({ cardId, change, onPosted, onError }: {
   );
 }
 
-function Lightbox({ image, onClose }: { image: Image; onClose: () => void }) {
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
-    close.current?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
-      if (e.key === "Tab") e.preventDefault();
-    };
-    addEventListener("keydown", key, true);
-    return () => { removeEventListener("keydown", key, true); back?.focus(); };
-  }, [onClose]);
-  return (
-    <motion.div className="lightbox" role="dialog" aria-modal="true" aria-label="Mock-up" onClick={onClose}
-      initial={{ backgroundColor: "rgba(12,16,15,0)" }} animate={{ backgroundColor: "rgba(12,16,15,.88)" }} exit={{ backgroundColor: "rgba(12,16,15,0)" }}>
-      <motion.img layoutId={image.key} src={mediaUrl(image)} width={image.width} height={image.height} alt="Mock-up, full size" />
-      <button ref={close} className="icon-button" aria-label="Close"><Icon name="close" /></button>
-    </motion.div>
-  );
-}
+type Tab = "thread" | "mockups" | "mood" | "measure";
 
 export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRoom, onClose, onError }: {
   card: Card; board: Board; change: Change; onPatch: (patch: CardPatch) => void; onMove: (status: Status) => void;
   onDelete: () => void; onAddRoom: (name: string) => Promise<string | null>; onClose: () => void; onError: (message: string) => void;
 }) {
   const [thread, setThread] = useState<Thread | null>(null);
-  const [zoomed, setZoomed] = useState<Image | null>(null);
+  const [zoomed, setZoomed] = useState<Zoomed | null>(null);
   const [sure, setSure] = useState(false);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [tab, setTab] = useState<Tab>("thread");
   const panel = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const room = board.rooms.find((r) => r.id === card.roomId)!;
@@ -183,6 +169,12 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
     }, thread ? 350 : 0);
     return () => { current = false; clearTimeout(timer); };
   }, [card.id, card.comments, card.statusAt]);
+
+  useEffect(() => {
+    let current = true;
+    api.plan(card.id).then((p) => current && setPlan(p)).catch((e: Error) => current && onError(e.message));
+    return () => { current = false; };
+  }, [card.id]);
 
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
@@ -208,10 +200,19 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
     <p className="moved"><span>{STATUS_LABEL[e.from]}</span> to <strong>{STATUS_LABEL[e.to]}</strong> <time dateTime={e.at} title={fullDate(e.at)}>{ago(e.at)}</time></p>
   ) : <CommentView comment={e} onZoom={setZoomed} onDelete={() => void remove(e)} />;
 
+  const posted = thread?.entries.reduce((n, e) => n + (e.kind === "comment" ? e.images.length : 0), 0) ?? 0;
+  const count = (label: string, n: number) => <>{label}{n > 0 && <span className="chip-count"> {n}</span>}</>;
+  const tabs: { value: Tab; label: React.ReactNode }[] = [
+    { value: "thread", label: count("Thread", card.comments) },
+    { value: "mockups", label: count("Mock-ups", posted + (plan?.mockups.length ?? 0)) },
+    { value: "mood", label: count("Mood board", plan?.mood.length ?? 0) },
+    { value: "measure", label: "Measurements" },
+  ];
+
   return (
     <>
       <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />
-      <motion.div className="detail" role="dialog" aria-modal="true" aria-label={card.title} tabIndex={-1} ref={panel} onKeyDown={trap}
+      <motion.div className="detail" data-wide={tab !== "thread" || undefined} role="dialog" aria-modal="true" aria-label={card.title} tabIndex={-1} ref={panel} onKeyDown={trap}
         initial={{ x: 56, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 56, opacity: 0, transition: { duration: 0.18 } }} transition={{ duration: 0.42, ease: [0.2, 0.8, 0.2, 1] }}>
         <header className="detail-head" data-paint={room.paint}>
           <span className="detail-key"><i className="swatch" />{room.name}<span>HOME-{card.id}</span></span>
@@ -234,7 +235,13 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
           <div className="field"><h3>Effort</h3><Segmented label="Effort" value={card.points} options={POINTS.map((p) => ({ value: p as number, label: p }))} onChange={(points) => onPatch({ points })} /></div>
           <Editable className="description" aria-label="Description" placeholder="Measurements, materials, who to call" value={card.description} maxLength={LIMITS.description} onSave={(description) => onPatch({ description })} />
 
-          <section className="thread" aria-label="Thread">
+          <div className="field wide tabs"><Segmented<Tab> label="Section" value={tab} options={tabs} onChange={setTab} /></div>
+          {tab === "measure" && plan && <Measurements cardId={card.id} plan={plan} change={change} onPlan={setPlan} />}
+          {(tab === "mockups" || tab === "mood") && plan && (
+            <Pictures key={tab} section={tab} cardId={card.id} plan={plan} thread={thread} change={change} onPlan={setPlan} onZoom={setZoomed} onError={onError} />
+          )}
+
+          {tab === "thread" && <><section className="thread" aria-label="Thread">
             {thread ? (
               <AnimatePresence initial={false}>
                 {thread.entries.map((e) => (
@@ -247,7 +254,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
           <Composer cardId={card.id} change={change} onError={onError} onPosted={(t) => {
             setThread(t);
             setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 260);
-          }} />
+          }} /></>}
           <footer className="detail-foot">
             <span title={fullDate(card.createdAt)}>Added {ago(card.createdAt)}</span>
             <button className={sure ? "text-button danger" : "text-button"} onBlur={() => setSure(false)} onClick={() => (sure ? onDelete() : setSure(true))}>

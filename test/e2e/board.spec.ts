@@ -1,22 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Board, Status } from "../../src/shared/types";
 // @ts-expect-error plain JS fixture
-import { png } from "./shop.mjs";
+import { shelves } from "./shop.mjs";
 
-const SHOTS = "docs/screenshots";
-
-const shelves = (wall: number[], wood: number[]): Buffer => png(960, 640, (x: number, y: number) => {
-  const shelf = [0.28, 0.5, 0.72].some((s) => Math.abs(y - s) < 0.014) && x > 0.16 && x < 0.84;
-  const book = [0.28, 0.5, 0.72].some((s, row) => {
-    const n = Math.floor((x - 0.18) / 0.028);
-    const tall = 0.09 + ((n * 7 + row * 5) % 5) * 0.015;
-    return x > 0.18 && x < 0.62 - row * 0.1 && y < s - 0.012 && y > s - tall;
-  });
-  const n = Math.floor((x - 0.18) / 0.028);
-  if (shelf) return wood;
-  if (book) return [[176, 88, 62], [64, 98, 92], [214, 178, 106], [92, 104, 138]][n % 4];
-  return y > 0.88 ? [150, 118, 88] : wall;
-});
+const SHOTS = "test-results/screens";
 
 const SEED: [string, string, number, Status, string?][] = [
   ["Built-in shelves either side of the chimney", "living", 8, "idea"],

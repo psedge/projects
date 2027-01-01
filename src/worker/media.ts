@@ -15,6 +15,22 @@ export function sniffImage(bytes: Uint8Array): string | null {
   return null;
 }
 
+/** Reads the size from a PNG or JPEG header. Zeros mean unknown, which is fine: it only steadies the layout. */
+export function imageSize(b: Uint8Array): { width: number; height: number } {
+  const u16 = (at: number) => ((b[at] ?? 0) << 8) | (b[at + 1] ?? 0);
+  const kind = sniffImage(b);
+  if (kind === "png") return { width: u16(18), height: u16(22) };
+  if (kind === "jpg") {
+    for (let at = 2; at + 9 < b.length && b[at] === 0xff; at += 2 + u16(at + 2)) {
+      const marker = b[at + 1]!;
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { width: u16(at + 7), height: u16(at + 5) };
+      }
+    }
+  }
+  return { width: 0, height: 0 };
+}
+
 /** Reads a body, giving up (null) as soon as it passes the limit. */
 export async function readLimited(
   body: ReadableStream<Uint8Array> | null, limit: number,

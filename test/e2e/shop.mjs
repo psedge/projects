@@ -28,6 +28,20 @@ export function png(width, height, paint) {
   return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
+/** A pretend mock-up: bookshelves on a wall. */
+export const shelves = (wall, wood) => png(960, 640, (x, y) => {
+  const shelf = [0.28, 0.5, 0.72].some((s) => Math.abs(y - s) < 0.014) && x > 0.16 && x < 0.84;
+  const book = [0.28, 0.5, 0.72].some((s, row) => {
+    const n = Math.floor((x - 0.18) / 0.028);
+    const tall = 0.09 + ((n * 7 + row * 5) % 5) * 0.015;
+    return x > 0.18 && x < 0.62 - row * 0.1 && y < s - 0.012 && y > s - tall;
+  });
+  const n = Math.floor((x - 0.18) / 0.028);
+  if (shelf) return wood;
+  if (book) return [[176, 88, 62], [64, 98, 92], [214, 178, 106], [92, 104, 138]][n % 4];
+  return y > 0.88 ? [150, 118, 88] : wall;
+});
+
 const tap = png(640, 480, (x, y) => {
   const spout = Math.abs(Math.hypot(x - 0.52, (y - 0.42) * 0.8) - 0.17) < 0.028 && y < 0.42;
   const stem = Math.abs(x - 0.35) < 0.028 && y >= 0.42 && y < 0.82;
@@ -41,8 +55,8 @@ if (process.argv[1]?.endsWith("shop.mjs")) {
   createServer((req, res) => {
     if (req.url === "/tap.png") return res.writeHead(200, { "content-type": "image/png" }).end(tap);
     if (req.url === "/hits") return res.end(String(hits));
-    if (req.url !== "/tap") return res.writeHead(404).end();
-    hits++;
+    if (!["/tap", "/basin"].includes(req.url)) return res.writeHead(404).end();
+    if (req.url === "/tap") hits++; // Its price goes up after the first visit.
     res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><head><title>Tap</title>
       <meta property="og:title" content="Arc mixer tap, brushed brass"><meta property="og:site_name" content="Harbour Taps &amp; Basins">
       <meta property="og:description" content="Single lever, 210 mm reach, fits a standard 35 mm hole. Ten-year guarantee.">

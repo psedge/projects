@@ -1,12 +1,12 @@
 import {
   findUrls, LIMITS, PAINTS, POINTS, STATUSES,
-  type Board, type Card, type Comment, type Image, type Paint, type Status, type Thread,
+  type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Section, type Space, type Status, type Thread,
 } from "../shared/types";
 import type { Env } from "./index";
 import { readLimited, storeImage } from "./media";
-import { capturePreview } from "./preview";
+import { capturePreview, pullPicture } from "./preview";
 import {
-  boardEtag, changeBoard, changeThread, deleteCardFiles, HttpError, mediaPrefix, readBoard, readThread,
+  boardEtag, changeBoard, changePlan, changeThread, deleteCardFiles, HttpError, mediaPrefix, readBoard, readPlan, readThread,
 } from "./store";
 
 type Input = Record<string, unknown>;
@@ -59,20 +59,52 @@ export function placeCard(board: Board, card: Card, status: Status, beforeId: st
   column.forEach((c, i) => { c.order = i; });
 }
 
-function summarise(card: Card, thread: Thread): void {
+function summarise(card: Card, thread: Thread, plan: Plan): void {
   const comments = thread.entries.filter((e) => e.kind === "comment");
   const newest = comments.toReversed();
   card.comments = comments.length;
   card.cover =
+    plan.mockups.at(-1)?.key ??
     newest.flatMap((c) => c.images)[0]?.key ??
     newest.flatMap((c) => c.links).find((l) => l.image)?.image ??
+    plan.mood.at(-1)?.key ??
     null;
 }
 
-/** Counts and cover are recomputed rather than incremented, so a repeat is harmless. */
-async function syncCard(bucket: R2Bucket, id: string, thread: Thread): Promise<Board> {
-  const { doc } = await changeBoard(bucket, (b) => summarise(cardIn(b, id), thread));
+/** Count and cover are recomputed rather than adjusted, so a repeat is harmless. */
+async function syncCard(bucket: R2Bucket, id: string): Promise<Board> {
+  const [thread, plan] = await Promise.all([readThread(bucket, id), readPlan(bucket, id)]);
+  const { doc } = await changeBoard(bucket, (b) => summarise(cardIn(b, id), thread, plan));
   return doc;
+}
+
+const length = (value: unknown, name: string, least: number): number => {
+  if (typeof value !== "number" || !(value >= least && value <= LIMITS.centimetres)) {
+    throw new HttpError(400, `${name} must be between ${least} and ${LIMITS.centimetres} cm.`);
+  }
+  return Math.round(value * 10) / 10;
+};
+
+function parseSpace(input: Input): Space {
+  if (!Array.isArray(input.blocks) || input.blocks.length > LIMITS.blocks) {
+    throw new HttpError(400, `A room can hold up to ${LIMITS.blocks} things.`);
+  }
+  return {
+    width: length(input.width, "Width", 1),
+    depth: length(input.depth, "Depth", 1),
+    height: length(input.height, "Height", 1),
+    blocks: input.blocks.map((b: Input) => ({
+      id: text(b?.id, "Id", 40, true),
+      name: text(b.name, "Name", LIMITS.room),
+      paint: oneOf(b.paint, PAINTS, "Paint"),
+      width: length(b.width, "Width", 1),
+      depth: length(b.depth, "Depth", 1),
+      height: length(b.height, "Height", 1),
+      left: length(b.left, "Distance from the left", 0),
+      back: length(b.back, "Distance from the back", 0),
+      up: length(b.up, "Height off the floor", 0),
+    })),
+  };
 }
 
 function parseImages(value: unknown, cardId: string): Image[] {
@@ -88,6 +120,14 @@ function parseImages(value: unknown, cardId: string): Image[] {
     }
     return { key, width: size(width), height: size(height) };
   });
+}
+
+function addPictures(plan: Plan, section: Section, added: Picture[]): void {
+  if (!added.length) throw new HttpError(400, "Add at least one picture.");
+  if (plan[section].length + added.length > LIMITS.pictures) {
+    throw new HttpError(409, `That would be over ${LIMITS.pictures} pictures. Remove a few first.`);
+  }
+  plan[section].push(...added);
 }
 
 export async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
@@ -194,7 +234,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         kind: "comment", id: crypto.randomUUID(), at: new Date().toISOString(), author, body: message, images, links,
       };
       const { doc: thread } = await changeThread(bucket, id!, (t) => { t.entries.push(comment); });
-      return json({ board: await syncCard(bucket, id!, thread), thread }, { status: 201 });
+      return json({ board: await syncCard(bucket, id!), thread }, { status: 201 });
     }
 
     case "DELETE cards/:id/comments/:sub": {
@@ -204,10 +244,60 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         t.entries = t.entries.filter((e) => e !== found);
         return found;
       });
-      const board = await syncCard(bucket, id!, thread);
+      const board = await syncCard(bucket, id!);
       const keys = [...removed.images.map((i) => i.key), ...removed.links.flatMap((l) => l.image ?? [])];
       if (keys.length) await bucket.delete(keys);
       return json({ board, thread });
+    }
+
+    case "GET cards/:id/plan": {
+      return json(await readPlan(bucket, id!));
+    }
+
+    case "POST cards/:id/pictures": {
+      const input = await body(request);
+      const section = oneOf<Section>(input.section, ["mockups", "mood"], "Section");
+      cardIn((await readBoard(bucket)).board, id!);
+      const added = parseImages(input.images, id!).map((i): Picture => ({ ...i, id: crypto.randomUUID(), title: "", source: "" }));
+      const { doc: plan } = await changePlan(bucket, id!, (p) => addPictures(p, section, added));
+      return json({ board: await syncCard(bucket, id!), plan }, { status: 201 });
+    }
+
+    case "POST cards/:id/pins": {
+      const input = await body(request);
+      const link = text(input.url, "Link", 2000, true);
+      if (findUrls(link)[0] !== link) throw new HttpError(400, "Paste a full link, starting with https://");
+      const image = text(input.image, "Picture", 2000);
+      if (image && !/^https?:\/\//.test(image)) throw new HttpError(400, "Picture is not valid.");
+      cardIn((await readBoard(bucket)).board, id!);
+      const config = { allowPrivate: env.PREVIEW_ALLOW_PRIVATE === "1", ownHost: url.host };
+      const known = image ? { image, title: text(input.title, "Title", 200) } : null;
+      const pulled = await pullPicture(bucket, id!, link, known, config);
+      if ("problem" in pulled) throw new HttpError(422, pulled.problem);
+      if ("choices" in pulled) return json({ choices: pulled.choices });
+      const { doc: plan } = await changePlan(bucket, id!, (p) => addPictures(p, "mood", [pulled.picture]));
+      return json({ board: await syncCard(bucket, id!), plan }, { status: 201 });
+    }
+
+    case "DELETE cards/:id/pictures/:sub": {
+      const { doc: plan, result: key } = await changePlan(bucket, id!, (p) => {
+        const found = [...p.mockups, ...p.mood].find((x) => x.id === subId);
+        if (!found) throw new HttpError(404, "That picture is already gone.");
+        p.mockups = p.mockups.filter((x) => x !== found);
+        p.mood = p.mood.filter((x) => x !== found);
+        return found.key;
+      });
+      const board = await syncCard(bucket, id!);
+      await bucket.delete(key);
+      return json({ board, plan });
+    }
+
+    case "PUT cards/:id/space": {
+      const space = parseSpace(await body(request));
+      const { board } = await readBoard(bucket);
+      cardIn(board, id!);
+      const { doc: plan } = await changePlan(bucket, id!, (p) => { p.space = space; });
+      return json({ board, plan });
     }
 
     case "POST rooms": {

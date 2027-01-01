@@ -2,19 +2,45 @@
 
 A kanban board for jobs around the house: what's an idea, what's ready to start, what's under way, what's stuck and why.
 
-![The board](docs/screenshots/board.png)
+![The board](docs/screenshots/board.jpg)
 
-- **Cards** belong to a room and carry an effort score (1, 2, 3, 5, 8 or 13). Each room has its own paint colour.
-- **Sort** by your own order, room or effort. Filter by room, or search.
-- **Threads** take notes, mock-ups (drop, paste or pick) and links.
-- **Link previews are snapshots.** Title, description, price and picture are saved when you post, so they survive the shop changing the price or deleting the page.
+- **Cards** belong to a room and carry an effort score (1, 2, 3, 5, 8 or 13). Sort by your own order, room or effort, filter by room, or search.
 - **Blocked** cards show what they are waiting on.
 - Works on a phone (hold a card to drag it), in dark mode, and from the keyboard.
 
+Each card opens into four parts.
+
+### Thread
+
+Notes, photos and links. Link previews are snapshots: the title, description, price and picture are saved when you post, so they survive the shop changing the price or deleting the page.
+
+![A thread with a captured link](docs/screenshots/thread.jpg)
+
+### Mood board
+
+Upload photos, or paste a link to a pin or any web page to copy its picture. Paste a public Pinterest board to see its latest pins (about 25) and choose which to keep.
+
+![A mood board](docs/screenshots/mood-board.jpg)
+
+### Measurements
+
+Type in the size of the room and what goes in it, then drag things around in 3D. Pick something to see its gap to each wall. Everything is in centimetres.
+
+![A kitchen laid out in 3D](docs/screenshots/measurements.jpg)
+
+### Mock-ups
+
+Sketches, renders and photos, including any posted in the thread. The newest one becomes the card's cover.
+
+![Mock-ups](docs/screenshots/mockups.jpg)
+
 | | |
 |---|---|
-| ![Mock-ups](docs/screenshots/mockups.png) | ![Link preview](docs/screenshots/link-preview.png) |
-| ![Dragging](docs/screenshots/dragging.png) | ![Dark theme](docs/screenshots/dark.png) |
+| ![Dragging a card](docs/screenshots/dragging.jpg) | ![Dark theme](docs/screenshots/dark.jpg) |
+
+<p><img src="docs/screenshots/phone.jpg" width="300" alt="The board on a phone"> <img src="docs/screenshots/phone-mood.jpg" width="300" alt="A mood board on a phone"></p>
+
+The photos are public domain. [Credits](docs/demo/CREDITS.md).
 
 Keys: `N` new project, `/` search, `Enter` open a card, `Alt` + arrows move it, `Esc` close or cancel a drag.
 
@@ -25,6 +51,7 @@ One Cloudflare Worker serves the page and the API. R2 is the only storage:
 ```
 db/board.json            rooms and cards
 db/threads/<card>.json   one thread per card
+db/plans/<card>.json     mock-ups, mood board and measurements
 media/<card>/<file>      mock-ups and captured preview pictures
 ```
 
@@ -58,7 +85,7 @@ npm run deploy
 
 Every push to `main` that passes the checks is deployed by GitHub Actions, using `wrangler.production.jsonc`. It updates the code only. The bucket and the IP list stay under Terraform on your machine, and the deploy leaves the live IP list as it finds it. Afterwards it confirms that the board refuses GitHub's own address.
 
-It needs a `production` environment, limited to `main`, holding three secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `BOARD_URL`.
+It needs a `production` environment, limited to `main`, holding three secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `BOARD_URL`. Use a separate token for this, with only **Workers Scripts: Edit**. It cannot have an IP restriction, because GitHub's addresses change.
 
 `npm run deploy` also uploads your local code, so it stops if your checkout differs from `origin/main`.
 
@@ -73,6 +100,7 @@ Workers allows 100,000 requests a day. An open tab checks for changes every 20 s
 ```sh
 npm run dev         # http://localhost:8787, with local storage
 npm test            # Worker tests, in the Workers runtime
-npm run test:e2e    # browser tests; also refreshes docs/screenshots
+npm run test:e2e    # browser tests
+npm run screenshots # retakes the pictures in this README
 npm run check       # all of it, plus types
 ```

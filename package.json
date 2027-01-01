@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
     "test": "vitest run",
     "test:e2e": "npm run build:client && playwright test",
+    "screenshots": "npm run build:client && node scripts/screenshots.mjs",
     "check": "npm run typecheck && npm test && npm run test:e2e",
     "allow-my-ip": "./scripts/allow-my-ip.sh",
     "deploy": "./scripts/check-up-to-date.sh && npm run build && ./scripts/allow-my-ip.sh && terraform -chdir=terraform init -input=false && terraform -chdir=terraform apply"
@@ -22,7 +23,8 @@
     "@fontsource-variable/newsreader": "^6.0.3",
     "motion": "^15.1.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
@@ -31,6 +33,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",

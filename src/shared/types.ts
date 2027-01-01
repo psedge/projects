@@ -88,7 +88,54 @@ export interface Thread {
   entries: Entry[];
 }
 
+/** A picture in the mock-ups or the mood board. Ours to keep, wherever it came from. */
+export interface Picture extends Image {
+  id: string;
+  title: string;
+  /** The page it was pulled from, or empty for an upload. */
+  source: string;
+}
+
+export type Section = "mockups" | "mood";
+
+/** Something standing in the room. Centimetres, measured from the back left corner. */
+export interface Block {
+  id: string;
+  name: string;
+  paint: Paint;
+  width: number;
+  depth: number;
+  height: number;
+  left: number;
+  back: number;
+  /** Height off the floor, for shelves and wall units. */
+  up: number;
+}
+
+export interface Space {
+  width: number;
+  depth: number;
+  height: number;
+  blocks: Block[];
+}
+
+export interface Plan {
+  mockups: Picture[];
+  mood: Picture[];
+  space: Space | null;
+}
+
+/** A pin offered from a Pinterest board, not yet copied. */
+export interface PinChoice {
+  url: string;
+  image: string;
+  title: string;
+}
+
 export const LIMITS = {
+  pictures: 120,
+  blocks: 40,
+  centimetres: 3000,
   title: 160,
   description: 5000,
   body: 5000,

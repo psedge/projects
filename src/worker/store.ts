@@ -1,10 +1,11 @@
-import type { Board, Thread } from "../shared/types";
+import type { Board, Plan, Thread } from "../shared/types";
 
 /**
  * R2 as a small document database.
  *
  *   db/board.json          rooms and cards
  *   db/threads/<id>.json   one thread per card
+ *   db/plans/<id>.json     mock-ups, mood board and measurements
  *   media/<card>/<file>    mock-ups and captured preview images
  *
  * R2 is strongly consistent, and conditional writes give compare-and-swap, so
@@ -12,6 +13,7 @@ import type { Board, Thread } from "../shared/types";
  */
 
 const BOARD = "db/board.json";
+const planKey = (id: string) => `db/plans/${id}.json`;
 const threadKey = (id: string) => `db/threads/${id}.json`;
 export const mediaPrefix = (id: string) => `media/${id}/`;
 
@@ -82,8 +84,18 @@ export async function readThread(bucket: R2Bucket, id: string): Promise<Thread> 
 export const changeThread = <R>(bucket: R2Bucket, id: string, change: (thread: Thread) => R) =>
   mutate<Thread, R>(bucket, threadKey(id), () => ({ entries: [] }), change);
 
+const emptyPlan = (): Plan => ({ mockups: [], mood: [], space: null });
+
+export async function readPlan(bucket: R2Bucket, id: string): Promise<Plan> {
+  const object = await bucket.get(planKey(id));
+  return object ? object.json<Plan>() : emptyPlan();
+}
+
+export const changePlan = <R>(bucket: R2Bucket, id: string, change: (plan: Plan) => R) =>
+  mutate(bucket, planKey(id), emptyPlan, change);
+
 export async function deleteCardFiles(bucket: R2Bucket, id: string): Promise<void> {
-  await bucket.delete(threadKey(id));
+  await bucket.delete([threadKey(id), planKey(id)]);
   let cursor: string | undefined;
   do {
     const page = await bucket.list({ prefix: mediaPrefix(id), cursor });

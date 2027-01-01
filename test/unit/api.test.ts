@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Board, Card, Comment, Thread } from "../../src/shared/types";
+import type { Board, Card, Comment, Plan, Thread } from "../../src/shared/types";
 
 const ORIGIN = "https://projects.test";
 const PNG = Uint8Array.from(
@@ -149,6 +149,80 @@ describe("threads", () => {
     await call("POST", `/api/cards/${id}/media`, PNG);
     await call("POST", `/api/cards/${id}/comments`, { body: "hi" });
     expect((await call("DELETE", `/api/cards/${id}`)).status).toBe(200);
+    expect((await env.BUCKET.list()).objects.map((o) => o.key)).toEqual(["db/board.json"]);
+  });
+});
+
+describe("plans", () => {
+  const FEED = `<rss><channel><title>Board</title>
+    <item><title>Plaster &amp;amp; oak</title><link>https://www.pinterest.com/pin/11/</link>
+    <description>&lt;img src=&quot;https://i.pinimg.com/236x/aa/bb/cc/one.jpg&quot;&gt;</description></item>
+    <item><title> </title><link>https://www.pinterest.com/pin/22/</link><description>no picture</description></item></channel></rss>`;
+  const image = () => new Response(PNG, { headers: { "content-type": "image/png" } });
+  type Changed = { board: Board; plan: Plan };
+
+  it("keeps mock-ups apart from the mood board, and prefers mock-ups for the cover", async () => {
+    const { id } = await add("Kitchen");
+    const upload = async () => (await ok<{ key: string }>(call("POST", `/api/cards/${id}/media`, PNG))).key;
+    const [mood, mockup] = [await upload(), await upload()];
+    const put = (section: string, key: string) =>
+      ok<Changed>(call("POST", `/api/cards/${id}/pictures`, { section, images: [{ key, width: 1, height: 1 }] }));
+    await put("mockups", mockup);
+    const both = await put("mood", mood);
+    expect(both.plan).toMatchObject({ mockups: [{ key: mockup }], mood: [{ key: mood }] });
+    expect(find(both.board, id).cover).toBe(mockup);
+
+    const gone = await ok<Changed>(call("DELETE", `/api/cards/${id}/pictures/${both.plan.mockups[0]!.id}`));
+    expect(find(gone.board, id).cover).toBe(mood);
+    expect((await call("GET", `/${mockup}`)).status).toBe(404);
+    // A later comment must not lose the cover.
+    const after = await ok<{ board: Board }>(call("POST", `/api/cards/${id}/comments`, { body: "hi" }));
+    expect(find(after.board, id)).toMatchObject({ cover: mood, comments: 1 });
+  });
+
+  it("lists a Pinterest board, then copies only the chosen pin", async () => {
+    const { id } = await add("Kitchen");
+    const fetcher = vi.fn(async (input: string) => (input.endsWith(".rss") ? new Response(FEED) : image()));
+    vi.stubGlobal("fetch", fetcher);
+    const url = "https://uk.pinterest.com/someone/warm-kitchens/";
+    const { choices } = await ok<{ choices: { url: string; image: string; title: string }[] }>(call("POST", `/api/cards/${id}/pins`, { url }));
+    expect(fetcher.mock.calls[0]![0]).toBe("https://www.pinterest.com/someone/warm-kitchens.rss");
+    expect(choices).toEqual([{ url: "https://www.pinterest.com/pin/11/", image: "https://i.pinimg.com/736x/aa/bb/cc/one.jpg", title: "Plaster & oak" }]);
+    const { plan } = await ok<Changed>(call("POST", `/api/cards/${id}/pins`, choices[0]));
+    expect(plan.mood).toMatchObject([{ title: "Plaster & oak", source: "https://www.pinterest.com/pin/11/", width: 1, height: 1 }]);
+  });
+
+  it("follows a pin.it short link to a board", async () => {
+    const { id } = await add("Kitchen");
+    vi.stubGlobal("fetch", vi.fn(async (input: string) =>
+      input.startsWith("https://pin.it/") ? new Response(null, { status: 302, headers: { location: "https://www.pinterest.com/someone/hall/" } })
+        : input.endsWith(".rss") ? new Response(FEED) : new Response("<html>")));
+    const out = await ok<{ choices: unknown[] }>(call("POST", `/api/cards/${id}/pins`, { url: "https://pin.it/abc" }));
+    expect(out.choices).toHaveLength(1);
+  });
+
+  it("explains itself when a link has no picture, and refuses local addresses", async () => {
+    const { id } = await add("Kitchen");
+    const fetcher = vi.fn(async () => new Response("<head><title>Words</title></head>", { headers: { "content-type": "text/html" } }));
+    vi.stubGlobal("fetch", fetcher);
+    const r = await call("POST", `/api/cards/${id}/pins`, { url: "https://words.example.com/" });
+    expect(r.status).toBe(422);
+    expect(await r.text()).toContain("no main picture");
+    fetcher.mockClear();
+    expect((await call("POST", `/api/cards/${id}/pins`, { url: "https://ok.example.com/", image: "http://192.168.1.1/x.png" })).status).toBe(422);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("saves a room, rejects nonsense, and deletes the lot with the card", async () => {
+    const { id } = await add("Kitchen");
+    const block = { id: "a", name: "Island", paint: "putty", width: 120, depth: 80, height: 90, left: 10, back: 0, up: 0 };
+    const space = { width: 400, depth: 300.04, height: 240, blocks: [block] };
+    const { plan } = await ok<Changed>(call("PUT", `/api/cards/${id}/space`, space));
+    expect(plan.space).toEqual({ ...space, depth: 300 });
+    for (const bad of [{ width: 0 }, { height: "tall" }, { blocks: [{ ...block, left: -1 }] }, { blocks: null }]) {
+      expect((await call("PUT", `/api/cards/${id}/space`, { ...space, ...bad })).status).toBe(400);
+    }
+    await call("DELETE", `/api/cards/${id}`);
     expect((await env.BUCKET.list()).objects.map((o) => o.key)).toEqual(["db/board.json"]);
   });
 });

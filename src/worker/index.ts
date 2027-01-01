@@ -14,7 +14,8 @@ export interface Env {
 
 const HEADERS = {
   "content-security-policy":
-    "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; " +
+    // Pinterest's image host is there so a board's pins can be shown before you choose any.
+    "default-src 'self'; img-src 'self' blob: data: https://i.pinimg.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; " +
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "strict-transport-security": "max-age=31536000",
   "x-content-type-options": "nosniff",
