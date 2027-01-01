@@ -34,6 +34,7 @@
 [data-paint="white"] { --paint: #f4f2ed; }
 [data-paint="cream"] { --paint: #e6dcc8; }
 [data-paint="charcoal"] { --paint: #44484a; }
+[data-paint="orange"] { --paint: #e8772e; }
 [data-paint="ochre"] { --paint: oklch(.76 .1 84); }
 [data-paint="clay"] { --paint: oklch(.67 .1 40); }
 [data-paint="rose"] { --paint: oklch(.73 .08 8); }
@@ -332,6 +333,10 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .tints button[aria-pressed="true"] { outline: 1.5px solid var(--ink); outline-offset: 2px; }
 .block-look { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 18px; padding: 0 0 8px 26px; }
 .block-look .cm:has(input) { width: 76px; }
+.stages { display: flex; gap: 16px; padding: 2px 0 8px 26px; }
+.stages button { padding: 4px 0; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-2); font: inherit; cursor: pointer; }
+.stages button:disabled { cursor: default; }
+.stages button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); }
 .check { display: flex; align-items: center; gap: 7px; height: 34px; }
 .check input { accent-color: var(--ink); }
 .room-views { position: absolute; left: 0; bottom: 0; display: flex; gap: 16px; }

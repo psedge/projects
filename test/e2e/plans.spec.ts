@@ -441,3 +441,22 @@ test("a new version waits for an open card to close", async ({ page }) => {
   await reloaded;
   await expect(page.getByText("There's a new version.")).toHaveCount(0);
 });
+
+test("measurements: a wall sofa bed switches between hanging, sofa and bed", async ({ page }) => {
+  await openNew(page, "Guest bed");
+  await page.getByRole("radio", { name: "Measurements" }).click();
+  await page.getByRole("button", { name: "Add something" }).click();
+  await page.getByLabel("Shape").selectOption("sofabed");
+  const bed = page.locator(".block");
+  await expect(bed.getByLabel("Depth, cm")).toHaveValue("74");
+  // From unselected, so the first click has to both select it and switch it.
+  await page.getByRole("button", { name: "Add something" }).click();
+  await page.getByRole("button", { name: "On the wall" }).click();
+  await expect(page.getByRole("button", { name: "On the wall" })).toHaveAttribute("aria-pressed", "true");
+  await expect(bed.first().getByLabel("Depth, cm")).toHaveValue("16");
+  await page.getByRole("button", { name: "Bed", exact: true }).click();
+  await expect(bed.first().getByLabel("Width, cm")).toHaveValue("135");
+  await expect(bed.first().getByLabel("Depth, cm")).toHaveValue("200");
+  await page.getByRole("button", { name: "Lock positions" }).click();
+  await expect(page.getByRole("button", { name: "Sofa", exact: true })).toBeDisabled();
+});

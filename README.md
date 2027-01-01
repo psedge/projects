@@ -32,7 +32,7 @@ React to pictures with a heart, a star or a thought bubble, comment on them, the
 
 Type in the size of the room and what goes in it, then drag things around in 3D. Pick something to see its gap to each wall. Everything is in centimetres.
 
-Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up.
+Blocks can be drawers, bookshelves, cushions, doors, windows, a ring lamp or a wall sofa bed that switches between hanging, sofa and bed, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up.
 
 Every change can be undone and redone until the page is reloaded, including changes made on another device. Lock positions to stop things being moved by accident, and turn the labels off for a clear view.
 

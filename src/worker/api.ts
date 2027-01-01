@@ -1,5 +1,5 @@
 import {
-  BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, NOBODY, PAINTS, POINTS, REACTIONS, SHAPES, SPACE_DEFAULTS, STATUSES, TINTS,
+  BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, NOBODY, PAINTS, POINTS, REACTIONS, SHAPES, SPACE_DEFAULTS, STAGES, STATUSES, TINTS,
   type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Reply, type Respondable, type Section, type Space, type Status, type Surface, type Thread,
 } from "../shared/types";
 import type { Env } from "./index";
@@ -116,6 +116,8 @@ function parseSpace(input: Input): Space {
       margin: length(b.margin ?? usual.margin, "Margin", 0),
       open: length(b.open ?? usual.open, "Opening", 0),
       filled: oneOf(b.filled ?? usual.filled, [true, false], "Books"),
+      stage: oneOf(b.stage ?? usual.stage, STAGES, "Position"),
+      flip: oneOf(b.flip ?? usual.flip, [true, false], "Hinges"),
       width: length(b.width, "Width", 1),
       depth: length(b.depth, "Depth", 1),
       height: length(b.height, "Height", 1),

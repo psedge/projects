@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BLOCK_DEFAULTS, FINISHES, LIMITS, PAINTS, SHAPES, SPACE_DEFAULTS, TINTS, upgradeSpace,
-  type Block, type Finish, type Plan, type Room, type Shape, type Space, type Surface, type Tint,
+  BLOCK_DEFAULTS, FINISHES, LIMITS, PAINTS, SHAPES, setStage, SPACE_DEFAULTS, STAGES, TINTS, upgradeSpace,
+  type Block, type Finish, type Plan, type Room, type Shape, type Space, type Stage, type Surface, type Tint,
 } from "../shared/types";
 import { api } from "./api";
 import type { Change } from "./Detail";
@@ -35,7 +35,8 @@ function Cm({ label, value, locked, min = 1, max = LIMITS.centimetres, onChange 
   );
 }
 
-const SHAPE_NAME: Record<Shape, string> = { box: "Plain block", drawers: "Drawers", shelves: "Bookshelf", cushion: "Cushion" };
+const SHAPE_NAME: Record<Shape, string> = { box: "Plain block", drawers: "Drawers", shelves: "Bookshelf", cushion: "Cushion", sofabed: "Wall sofa bed", door: "Door", window: "Window", ring: "Ring lamp" };
+const STAGE_NAME: Record<Stage, string> = { wall: "On the wall", sofa: "Sofa", bed: "Bed" };
 const FINISH_NAME: Record<Finish, string> = {
   plain: "Painted", plaster: "Plaster", oak: "Oak", walnut: "Walnut", parquet: "Herringbone", linen: "Linen", jute: "Jute",
   metro: "Metro tile", square: "Square tile", zellige: "Zellige tile", checker: "Chequered tile", terrazzo: "Terrazzo",
@@ -348,6 +349,12 @@ export function Measurements({ id, own, inherited, follow, save: send, snap: kee
             <Cm label="Height" value={b.height} onChange={(height) => editBlock(b.id, { height })} />
             <button className="icon-button" aria-label={`Remove ${b.name || "this"}`} onClick={() => { setSelected(null); edit((s) => ({ ...s, blocks: s.blocks.filter((x) => x.id !== b.id) })); }}><Icon name="close" size={15} /></button>
           </div>
+          {/* Above the rest, so opening those does not move it from under a click. */}
+          {b.shape === "sofabed" && (
+            <div className="stages" role="group" aria-label={`${b.name || "Sofa bed"} position`}>
+              {STAGES.map((s) => <button key={s} type="button" aria-pressed={s === b.stage} disabled={space.locked} onClick={() => editBlock(b.id, setStage(b, s))}>{STAGE_NAME[s]}</button>)}
+            </div>
+          )}
           {b.id === selected && (
             <>
               <div className="measure-row block-more">
@@ -361,8 +368,9 @@ export function Measurements({ id, own, inherited, follow, save: send, snap: kee
                 <span />
               </div>
               <div className="block-look">
-                <Pick label="Shape" value={b.shape} options={SHAPES} names={SHAPE_NAME} onChange={(shape) => editBlock(b.id, { shape })} />
+                <Pick label="Shape" value={b.shape} options={SHAPES} names={SHAPE_NAME} onChange={(shape) => editBlock(b.id, shape === "sofabed" && !space.locked ? setStage({ ...b, shape }, b.stage) : { shape })} />
                 <Pick label="Finish" value={b.finish} options={FINISHES} names={FINISH_NAME} onChange={(finish) => editBlock(b.id, { finish })} />
+                {b.shape === "door" && <label className="check"><input type="checkbox" checked={b.flip} onChange={(e) => editBlock(b.id, { flip: e.target.checked })} />Hinges on the right, from inside</label>}
                 {b.shape === "drawers" && <>
                   <Cm label="Drawers" value={b.parts} max={12} onChange={(n) => editBlock(b.id, { parts: Math.round(n) })} />
                   <Cm label="Margin" min={0} value={b.margin} onChange={(margin) => editBlock(b.id, { margin })} />
