@@ -15,3 +15,7 @@ playwright-report/
 *.tfvars.tmp
 !example.tfvars
 crash.log
+
+# Private notes, and pictures being worked on
+CLAUDE.local.md
+scratch/

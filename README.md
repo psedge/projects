@@ -99,7 +99,7 @@ Terraform state stays on your machine, in `terraform/`. It and your `.tfvars` fi
 
 ### Free plan limits
 
-Workers allows 100,000 requests a day. An open tab checks for changes every 20 seconds, which is about 4,300 a day if left open. R2 includes 10 GB of storage, and pictures are shrunk before upload.
+Workers allows 100,000 requests a day. An open tab checks for changes every 20 seconds, which is about 4,300 a day if left open. An open card checks every 4 seconds, which is about 1,800 an hour while you are looking at it. R2 includes 10 GB of storage, and pictures are shrunk before upload.
 
 ## Develop
 
