@@ -278,6 +278,8 @@ export class Room3D {
     const pointers = new Map<number, { x: number; y: number }>();
     let mode: { id: string; plane: Plane; dx: number; dz: number } | "turn" | null = null;
     let moved = 0;
+    /** While locked, a tap still picks something and a drag turns the room. */
+    let tapped: string | null = null;
     let spread = 0;
 
     const aim = (e: PointerEvent) => {
@@ -292,12 +294,14 @@ export class Room3D {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) { mode = null; spread = gap(); moved = 99; return; }
       moved = 0;
+      tapped = null;
       aim(e);
       const hit = ray.intersectObjects([...this.meshes.values()], true).find((x) => !(x.object instanceof LineSegments));
       let owner: Object3D | null = hit?.object ?? null;
       while (owner && !owner.userData.id) owner = owner.parent;
       const block = owner && this.space!.blocks.find((b) => b.id === owner.userData.id);
       if (!hit || !block) { mode = "turn"; return; }
+      if (this.space!.locked) { mode = "turn"; tapped = block.id; return; }
       // Slide along the level where it was grabbed, so it stays under the finger.
       mode = { id: block.id, plane: new Plane(new Vector3(0, 1, 0), -hit.point.y), dx: hit.point.x - block.left, dz: hit.point.z - block.back };
       if (this.selected !== block.id) this.onSelect(block.id);
@@ -334,7 +338,7 @@ export class Room3D {
     };
     const up = (e: PointerEvent) => {
       if (!pointers.delete(e.pointerId)) return;
-      if (mode === "turn" && moved < 4) this.onSelect(null);
+      if (mode === "turn" && moved < 4) this.onSelect(tapped);
       else if (mode && mode !== "turn" && moved >= 4) {
         const { id } = mode;
         const block = this.space!.blocks.find((b) => b.id === id);

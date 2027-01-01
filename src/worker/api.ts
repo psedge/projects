@@ -104,6 +104,7 @@ function parseSpace(input: Input): Space {
     width: length(input.width, "Width", 1),
     depth: length(input.depth, "Depth", 1),
     height: length(input.height, "Height", 1),
+    locked: oneOf(input.locked ?? false, [true, false], "Lock"),
     blocks: input.blocks.map((b: Input) => ({
       id: text(b?.id, "Id", 40, true),
       name: text(b.name, "Name", LIMITS.room),

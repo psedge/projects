@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BLOCK_DEFAULTS, FINISHES, LIMITS, PAINTS, SHAPES, SPACE_DEFAULTS, TINTS, upgradeSpace,
   type Block, type Finish, type Plan, type Room, type Shape, type Space, type Surface, type Tint,
@@ -7,16 +7,17 @@ import { api } from "./api";
 import type { Change } from "./Detail";
 import { Icon } from "./parts";
 import type { Room3D } from "./Room3D";
+import { isTyping, useStored } from "./util";
 
 const START: Space = { width: 400, depth: 300, height: 240, blocks: [], ...SPACE_DEFAULTS };
 const SAVE_MS = 700;
 
 /** A number in centimetres. Commits when it makes sense, and reverts if left as nonsense. */
-function Cm({ label, value, min = 1, max = LIMITS.centimetres, onChange }: { label: string; value: number; min?: number; max?: number; onChange: (value: number) => void }) {
+function Cm({ label, value, locked, min = 1, max = LIMITS.centimetres, onChange }: { label: string; value: number; locked?: boolean; min?: number; max?: number; onChange: (value: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="cm"><span>{label}</span>
-      <input type="text" inputMode="decimal" value={draft ?? String(value)} aria-label={`${label}, cm`}
+      <input type="text" inputMode="decimal" value={draft ?? String(value)} aria-label={`${label}, cm`} disabled={locked}
         onFocus={(e) => e.target.select()} onBlur={() => setDraft(null)}
         onKeyDown={(e) => {
           const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
@@ -74,6 +75,16 @@ const inside = (space: Space): Space => ({
   })),
 });
 
+/** The same layout gives the same text, whatever order its fields are in. */
+const print = (space: Space) => JSON.stringify(upgradeSpace(space), (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+
+interface History { past: Space[]; now: Space; future: Space[] }
+/** Kept until the page is reloaded, so a slip can still be undone after closing the card. */
+const histories = new Map<string, History>();
+const STEPS = 100;
+/** Edits to one field this close together, such as typing a number, are undone together. */
+const TOGETHER_MS = 1000;
+
 const sized = (s: Space) => `${s.width} × ${s.depth} × ${s.height}`;
 
 /** Asks once more before replacing something that can't be brought back. */
@@ -90,7 +101,7 @@ export function CardMeasurements({ cardId, room, plan, change, onPlan }: { cardI
   const keep = (result: { plan: Plan } | null) => { if (result) onPlan(result.plan); return result; };
   const { space: own } = plan;
   return (
-    <Measurements own={own} inherited={room.space} save={async (space) => keep(await change(null, () => api.saveSpace(cardId, space)))}
+    <Measurements id={`card:${cardId}`} own={own} follow={async () => keep(await change(null, () => api.clearSpace(cardId)))} inherited={room.space} save={async (space) => keep(await change(null, () => api.saveSpace(cardId, space)))}
       snap={async (take) => keep(await change(null, async () => {
         const { blob, width, height } = await take();
         const { key } = await api.upload(cardId, blob);
@@ -125,11 +136,26 @@ interface Note {
   instead: (run: (latest: Space) => Promise<unknown>) => Promise<void>;
 }
 
-export function Measurements({ own, inherited, save: send, snap: keepView, note }: {
-  own: Space | null; inherited?: Space; save: (space: Space) => Promise<unknown>;
+export function Measurements({ id, own, inherited, follow, save: send, snap: keepView, note }: {
+  /** What the undo history belongs to. */
+  id: string; own: Space | null; /** Goes back to following the room, once there is nothing different left. */ follow?: () => Promise<unknown>; inherited?: Space; save: (space: Space) => Promise<unknown>;
   snap?: (take: Room3D["snapshot"]) => Promise<unknown>; note?: (tools: Note) => React.ReactNode;
 }) {
-  const source = own ?? inherited ?? START;
+  // A lock belongs to the layout it was set on, so a project can still move things in its own copy.
+  const source = useMemo(() => own ?? (inherited ? { ...inherited, locked: false } : START), [own, inherited]);
+  const [history] = useState(() => {
+    const kept = histories.get(id) ?? { past: [], now: upgradeSpace(source), future: [] };
+    histories.set(id, kept);
+    return kept;
+  });
+  const step = (next: Space) => {
+    history.past = [...history.past, history.now].slice(-STEPS);
+    history.now = next;
+    history.future = [];
+  };
+  const last = useRef({ tag: "", at: 0 });
+  const echo = useRef(false);
+  const [labels, setLabels] = useStored("projects:labels", "on");
   const [space, setSpace] = useState<Space>(() => upgradeSpace(source));
   const [selected, setSelected] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
@@ -148,7 +174,11 @@ export function Measurements({ own, inherited, save: send, snap: keepView, note 
   useEffect(() => {
     if (unsaved.current || sending.current) return;
     const next = upgradeSpace(source);
-    if (JSON.stringify(next) === JSON.stringify(upgradeSpace(latest.current))) return;
+    const mine = echo.current;
+    echo.current = false;
+    if (print(next) === print(history.now) && print(next) === print(latest.current)) return;
+    // A change made elsewhere can be undone here too. Our own save coming back is not a change.
+    if (mine) history.now = next; else if (print(next) !== print(history.now)) step(next);
     latest.current = next;
     setSpace(next);
   }, [source, settled]);
@@ -158,7 +188,8 @@ export function Measurements({ own, inherited, save: send, snap: keepView, note 
     unsaved.current = null;
     sending.current++;
     // A failed save stays on screen, to be sent with the next edit.
-    void send(latest.current).then((ok) => { sending.current--; if (ok) setSettled((n) => n + 1); });
+    const same = follow && inherited && print(latest.current) === print({ ...inherited, locked: false });
+    void (same ? follow() : send(latest.current)).then((ok) => { sending.current--; echo.current = Boolean(ok); if (ok) setSettled((n) => n + 1); });
   };
   const instead = async (run: (latest: Space) => Promise<unknown>) => {
     const waiting = unsaved.current;
@@ -170,13 +201,49 @@ export function Measurements({ own, inherited, save: send, snap: keepView, note 
     if (ok) setSettled((n) => n + 1);
     else if (waiting && !unsaved.current) save.current();
   };
-  const edit = (next: (space: Space) => Space) => {
-    latest.current = inside(next(latest.current));
-    setSpace(latest.current);
+  const show = (next: Space) => {
+    latest.current = next;
+    setSpace(next);
     if (unsaved.current) clearTimeout(unsaved.current);
     unsaved.current = setTimeout(() => save.current(), SAVE_MS);
   };
-  const editBlock = (id: string, patch: Partial<Block>) => edit((s) => ({ ...s, blocks: s.blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)) }));
+  /** Edits with the same tag, in quick succession, become one step to undo. */
+  const edit = (next: (space: Space) => Space, tag = "") => {
+    const now = inside(next(latest.current));
+    if (print(now) === print(latest.current)) return;
+    if (tag && tag === last.current.tag && Date.now() - last.current.at < TOGETHER_MS) { history.now = now; history.future = []; } else step(now);
+    last.current = { tag, at: Date.now() };
+    show(now);
+  };
+  const travel = (from: "past" | "future", to: "past" | "future") => {
+    const next = history[from].at(-1);
+    if (!next) return;
+    history[from] = history[from].slice(0, -1);
+    history[to] = [...history[to], history.now];
+    // The lock is a setting, not an edit, so it stays as it is.
+    history.now = { ...next, locked: latest.current.locked };
+    last.current = { tag: "", at: 0 };
+    if (!next.blocks.some((b) => b.id === chosen.current)) setSelected(null);
+    show(history.now);
+  };
+  const undo = () => travel("past", "future");
+  const redo = () => travel("future", "past");
+  const keys = useRef({ undo, redo });
+  keys.current = { undo, redo };
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z" || isTyping()) return;
+      e.preventDefault();
+      if (e.shiftKey) keys.current.redo(); else keys.current.undo();
+    };
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
+  }, []);
+  const lock = () => {
+    history.now = { ...latest.current, locked: !latest.current.locked };
+    show(history.now);
+  };
+  const editBlock = (id: string, patch: Partial<Block>) => edit((s) => ({ ...s, blocks: s.blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)) }), `${id} ${Object.keys(patch)}`);
   const actions = useRef({ editBlock });
   actions.current = { editBlock };
 
@@ -234,8 +301,14 @@ export function Measurements({ own, inherited, save: send, snap: keepView, note 
     <div className="measure">
       <div className="room-view">
         <canvas ref={canvas} aria-label="3D model of the room. Everything in it is also listed below." role="img" />
-        <div ref={overlay} className="room-labels" aria-hidden="true" />
+        <div ref={overlay} className="room-labels" data-off={labels === "off" || undefined} aria-hidden="true" />
         {broken && <p>This browser can't show the 3D view. The sizes below still work.</p>}
+        <div className="room-options">
+          <button className="icon-button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={undo}><Icon name="undo" /></button>
+          <button className="icon-button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={redo}><Icon name="redo" /></button>
+          <button className="icon-button" aria-label="Lock positions" title={space.locked ? "Positions are locked" : "Lock positions"} aria-pressed={Boolean(space.locked)} onClick={lock}><Icon name={space.locked ? "lock" : "unlock"} /></button>
+          <button className="icon-button" aria-label="Labels" title={labels === "off" ? "Show labels" : "Hide labels"} aria-pressed={labels !== "off"} onClick={() => setLabels(labels === "off" ? "on" : "off")}><Icon name="label" /></button>
+        </div>
         <div className="room-views">
           <button onClick={() => view.current?.look(0, 0.1)}>Front</button>
           <button onClick={() => view.current?.look(0.62, 0.5)}>Corner</button>
@@ -253,9 +326,9 @@ export function Measurements({ own, inherited, save: send, snap: keepView, note 
       {note?.({ space, edit, instead })}
       <div className="measure-row">
         <h4>Room</h4>
-        <Cm label="Width" value={space.width} onChange={(width) => edit((s) => ({ ...s, width }))} />
-        <Cm label="Depth" value={space.depth} onChange={(depth) => edit((s) => ({ ...s, depth }))} />
-        <Cm label="Height" value={space.height} onChange={(height) => edit((s) => ({ ...s, height }))} />
+        <Cm label="Width" value={space.width} onChange={(width) => edit((s) => ({ ...s, width }), "width")} />
+        <Cm label="Depth" value={space.depth} onChange={(depth) => edit((s) => ({ ...s, depth }), "depth")} />
+        <Cm label="Height" value={space.height} onChange={(height) => edit((s) => ({ ...s, height }), "height")} />
         <span className="measure-unit">cm</span>
       </div>
       <div className="surfaces">
@@ -279,12 +352,12 @@ export function Measurements({ own, inherited, save: send, snap: keepView, note 
             <>
               <div className="measure-row block-more">
                 <div className="block-actions">
-                  <button className="text-button" onClick={() => editBlock(b.id, { width: b.depth, depth: b.width, turn: (b.turn + 90) % 360 })}>Turn 90°</button>
-                  <button className="text-button" onClick={() => rest(b)}>Rest on top</button>
+                  <button className="text-button" disabled={space.locked} onClick={() => editBlock(b.id, { width: b.depth, depth: b.width, turn: (b.turn + 90) % 360 })}>Turn 90°</button>
+                  <button className="text-button" disabled={space.locked} onClick={() => rest(b)}>Rest on top</button>
                 </div>
-                <Cm label="From left" min={0} value={b.left} onChange={(left) => editBlock(b.id, { left })} />
-                <Cm label="From back" min={0} value={b.back} onChange={(back) => editBlock(b.id, { back })} />
-                <Cm label="Off floor" min={0} value={b.up} onChange={(up) => editBlock(b.id, { up })} />
+                <Cm label="From left" locked={space.locked} min={0} value={b.left} onChange={(left) => editBlock(b.id, { left })} />
+                <Cm label="From back" locked={space.locked} min={0} value={b.back} onChange={(back) => editBlock(b.id, { back })} />
+                <Cm label="Off floor" locked={space.locked} min={0} value={b.up} onChange={(up) => editBlock(b.id, { up })} />
                 <span />
               </div>
               <div className="block-look">
@@ -306,7 +379,7 @@ export function Measurements({ own, inherited, save: send, snap: keepView, note 
           {tooBig(b) && <p className="block-warning">Doesn't fit in this room</p>}
         </div>
       ))}
-      <button className="button" disabled={space.blocks.length >= LIMITS.blocks} onClick={add}><Icon name="plus" size={15} />Add something to the room</button>
+      <button className="button" disabled={space.locked || space.blocks.length >= LIMITS.blocks} onClick={add}><Icon name="plus" size={15} />{space.locked ? "Unlock positions to add something" : "Add something to the room"}</button>
     </div>
   );
 }

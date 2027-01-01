@@ -172,6 +172,12 @@ test("a room's layout is where its projects start", async ({ page, browser }) =>
   await other.close();
   await expect.poll(() => own(first)).toBeNull();
 
+  // Undoing the only change goes back to following the room.
+  await width(page).fill("290");
+  await expect.poll(async () => (await own(first))?.width).toBe(290);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => own(first)).toBeNull();
+
   await width(page).fill("280");
   await settled(page);
   await page.screenshot({ path: `${SHOTS}/own-layout.png` });
@@ -180,6 +186,74 @@ test("a room's layout is where its projects start", async ({ page, browser }) =>
   await expect(width(page)).toHaveValue("320");
   await page.waitForTimeout(1000); // The edit that was waiting must not come back.
   expect(await own(first)).toBeNull();
+});
+
+test("undo a slip, lock positions, and hide the labels", async ({ page }) => {
+  await openNew(page, "Sideboard");
+  const id = new URL(page.url()).searchParams.get("card")!.replace("HOME-", "");
+  const saved = async () => (await (await page.request.get(`/api/cards/${id}/plan`)).json()).space;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const measure = () => page.getByRole("radio", { name: "Measurements" }).click();
+  await measure();
+  await expect(button("Undo")).toBeDisabled();
+  await page.getByRole("button", { name: "Add something" }).click();
+  const block = page.locator(".block");
+  await block.getByLabel("Name", { exact: true }).pressSequentially("Sideboard");
+  await block.getByLabel("Width, cm").fill("140");
+  const left = block.getByLabel("From left, cm");
+  const drag = async () => {
+    await settled(page);
+    const label = (await page.locator(".room-labels .strong").boundingBox())!;
+    const from = { x: label.x + label.width / 2, y: label.y + label.height / 2 + 32 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x - 70, from.y + 5, { steps: 10 });
+    await page.mouse.up();
+  };
+  const start = await left.inputValue();
+  await drag();
+  await expect(left).not.toHaveValue(start);
+  const slipped = await left.inputValue();
+  await expect.poll(async () => String((await saved())?.blocks[0].left)).toBe(slipped);
+
+  // The slip can still be undone after closing the card.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.locator("[data-card]", { hasText: "Sideboard" }).click();
+  await measure();
+  await button("Undo").click();
+  await expect.poll(async () => String((await saved()).blocks[0].left)).toBe(start);
+  await button("Redo").click();
+  await expect.poll(async () => String((await saved()).blocks[0].left)).toBe(slipped);
+  await page.locator(".room-view canvas").click({ position: { x: 8, y: 60 } });
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => String((await saved()).blocks[0].left)).toBe(start);
+
+  await button("Lock positions").click();
+  await expect.poll(async () => (await saved()).locked).toBe(true);
+  await block.getByLabel("Name", { exact: true }).focus();
+  await expect(left).toBeDisabled();
+  await drag();
+  await page.waitForTimeout(1000);
+  expect(String((await saved()).blocks[0].left)).toBe(start);
+  await page.screenshot({ path: `${SHOTS}/locked.png` });
+  await button("Lock positions").click();
+  await expect(left).toBeEnabled();
+
+  await button("Labels").click();
+  await expect(page.locator(".room-size").first()).toBeHidden();
+  await page.reload();
+  await measure();
+  await expect(page.locator(".room-size").first()).toBeHidden();
+  await button("Labels").click();
+  await expect(page.locator(".room-size").first()).toBeVisible();
+
+  // A change from elsewhere is a step as well. A name typed letter by letter is only one.
+  await page.request.put(`/api/cards/${id}/space`, { data: { ...(await saved()), width: 222 } });
+  await expect(page.locator(".room-size").first()).toHaveText("222", { timeout: 9000 });
+  await button("Undo").click();
+  await expect(page.locator(".room-size").first()).toHaveText("400");
+  await expect(button("Undo")).toBeDisabled();
 });
 
 test("to-do list: add, tick quickly, edit, remove", async ({ page }) => {

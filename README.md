@@ -34,6 +34,8 @@ Type in the size of the room and what goes in it, then drag things around in 3D.
 
 Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up.
 
+Every change can be undone and redone until the page is reloaded, including changes made on another device. Lock positions to stop things being moved by accident, and turn the labels off for a clear view.
+
 ![A kitchen laid out in 3D](docs/screenshots/measurements.jpg)
 
 Each room can have a layout of its own, under **Edit rooms**: its size, finishes and whatever is always there. Every project in the room starts from it, and follows it until someone changes something in that project. From then on the project keeps its own copy, which can become the room's layout or be dropped to go back to it.

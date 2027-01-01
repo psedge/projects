@@ -181,6 +181,8 @@ export interface Space {
   walls: Surface;
   floor: Surface;
   blocks: Block[];
+  /** Nothing can be moved until it is unlocked. */
+  locked?: boolean;
 }
 
 /** Rooms saved before finishes existed lack the newer fields. */
@@ -189,7 +191,7 @@ export const SPACE_DEFAULTS: { walls: Surface; floor: Surface } = {
   walls: { finish: "plain", tint: "white" }, floor: { finish: "oak", tint: "white" },
 };
 export const upgradeSpace = (space: Space): Space => ({
-  ...SPACE_DEFAULTS, ...space, blocks: space.blocks.map((b) => ({ ...BLOCK_DEFAULTS, ...b })),
+  ...SPACE_DEFAULTS, locked: false, ...space, blocks: space.blocks.map((b) => ({ ...BLOCK_DEFAULTS, ...b })),
 });
 
 export interface Plan {

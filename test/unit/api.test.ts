@@ -285,7 +285,7 @@ describe("plans", () => {
     const room = find(board, id).roomId;
     const space = { width: 420, depth: 340, height: 240, blocks: [] };
     const saved = await ok<Changed>(call("PUT", `/api/rooms/${room}/space`, space));
-    expect(saved.board.rooms.find((r) => r.id === room)!.space).toMatchObject(space);
+    expect(saved.board.rooms.find((r) => r.id === room)!.space).toMatchObject({ ...space, locked: false });
     const renamed = await ok<Changed>(call("PATCH", `/api/rooms/${room}`, { name: "Galley" }));
     expect(renamed.board.rooms.find((r) => r.id === room)).toMatchObject({ name: "Galley", space });
     expect((await ok<Changed>(call("PUT", `/api/cards/${id}/space`, { ...space, width: 300 }))).plan.space).toMatchObject({ width: 300 });
@@ -303,7 +303,7 @@ describe("plans", () => {
     expect(plan.space).toMatchObject({ ...space, depth: 300, floor: { finish: "oak" }, blocks: [{ ...block, shape: "box", turn: 0 }] });
     const dressed = { ...space, walls: { finish: "zellige", tint: "sage" }, blocks: [{ ...block, shape: "drawers", finish: "walnut", turn: 90, parts: 3, margin: 10, open: 40, filled: false }] };
     expect((await ok<Changed>(call("PUT", `/api/cards/${id}/space`, dressed))).plan.space).toMatchObject({ ...dressed, depth: 300 });
-    for (const bad of [{ width: 0 }, { height: "tall" }, { blocks: [{ ...block, left: -1 }] }, { blocks: null }, { walls: { finish: "gold", tint: "sage" } }, { blocks: [{ ...block, parts: 99 }] }]) {
+    for (const bad of [{ width: 0 }, { height: "tall" }, { blocks: [{ ...block, left: -1 }] }, { blocks: null }, { walls: { finish: "gold", tint: "sage" } }, { locked: "yes" }, { blocks: [{ ...block, parts: 99 }] }]) {
       expect((await call("PUT", `/api/cards/${id}/space`, { ...space, ...bad })).status).toBe(400);
     }
     await call("DELETE", `/api/cards/${id}`);

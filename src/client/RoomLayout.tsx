@@ -24,7 +24,7 @@ export function RoomLayout({ room, change, onClose }: { room: Room; change: Retu
       </header>
       <div className="detail-body">
         <p className="layout-note">Projects in this room start from this layout. Once a project changes something, it keeps its own copy.</p>
-        <Measurements own={room.space ?? null} save={(space) => change(null, () => api.saveRoomSpace(room.id, space))} />
+        <Measurements id={`room:${room.id}`} own={room.space ?? null} save={(space) => change(null, () => api.saveRoomSpace(room.id, space))} />
       </div>
     </motion.dialog>
   );
