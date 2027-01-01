@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { LIMITS, PAINTS, type Block, type Plan, type Space } from "../shared/types";
+import {
+  BLOCK_DEFAULTS, FINISHES, LIMITS, PAINTS, SHAPES, SPACE_DEFAULTS, TINTS, upgradeSpace,
+  type Block, type Finish, type Plan, type Shape, type Space, type Surface, type Tint,
+} from "../shared/types";
 import { api } from "./api";
 import type { Change } from "./Detail";
 import { Icon } from "./parts";
 import type { Room3D } from "./Room3D";
 
-const START: Space = { width: 400, depth: 300, height: 240, blocks: [] };
+const START: Space = { width: 400, depth: 300, height: 240, blocks: [], ...SPACE_DEFAULTS };
 const SAVE_MS = 700;
 
 /** A number in centimetres. Commits when it makes sense, and reverts if left as nonsense. */
-function Cm({ label, value, min = 1, onChange }: { label: string; value: number; min?: number; onChange: (value: number) => void }) {
+function Cm({ label, value, min = 1, max = LIMITS.centimetres, onChange }: { label: string; value: number; min?: number; max?: number; onChange: (value: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="cm"><span>{label}</span>
@@ -20,16 +23,47 @@ function Cm({ label, value, min = 1, onChange }: { label: string; value: number;
           if (!by) return;
           e.preventDefault();
           setDraft(null);
-          onChange(Math.max(min, Math.min(LIMITS.centimetres, value + by * (e.shiftKey ? 10 : 1))));
+          onChange(Math.max(min, Math.min(max, value + by * (e.shiftKey ? 10 : 1))));
         }}
         onChange={(e) => {
           setDraft(e.target.value);
           const next = Number(e.target.value.replace(",", "."));
-          if (e.target.value.trim() && next >= min && next <= LIMITS.centimetres) onChange(Math.round(next * 10) / 10);
+          if (e.target.value.trim() && next >= min && next <= max) onChange(Math.round(next * 10) / 10);
         }} />
     </label>
   );
 }
+
+const SHAPE_NAME: Record<Shape, string> = { box: "Plain block", drawers: "Drawers", shelves: "Bookshelf", cushion: "Cushion" };
+const FINISH_NAME: Record<Finish, string> = {
+  plain: "Painted", plaster: "Plaster", oak: "Oak", walnut: "Walnut", parquet: "Herringbone", linen: "Linen", jute: "Jute",
+  metro: "Metro tile", square: "Square tile", zellige: "Zellige tile", checker: "Chequered tile", terrazzo: "Terrazzo",
+};
+/** Wood and jute come in their own colour. */
+const OWN_COLOUR: readonly Finish[] = ["oak", "walnut", "parquet", "jute"];
+
+function Pick<T extends string>({ label, value, options, names, onChange }: { label: string; value: T; options: readonly T[]; names: Record<T, string>; onChange: (value: T) => void }) {
+  return (
+    <label className="cm"><span>{label}</span>
+      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value as T)}>{options.map((o) => <option key={o} value={o}>{names[o]}</option>)}</select>
+    </label>
+  );
+}
+
+function SurfacePicker({ label, value, onChange }: { label: string; value: Surface; onChange: (value: Surface) => void }) {
+  return (
+    <div className="surface">
+      <Pick label={label} value={value.finish} options={FINISHES} names={FINISH_NAME} onChange={(finish) => onChange({ ...value, finish })} />
+      {!OWN_COLOUR.includes(value.finish) && <Tints label={`${label} colour`} value={value.tint} onChange={(tint) => onChange({ ...value, tint })} />}
+    </div>
+  );
+}
+
+const Tints = ({ label, value, onChange }: { label: string; value: Tint; onChange: (tint: Tint) => void }) => (
+  <div className="tints" role="group" aria-label={label}>
+    {TINTS.map((t) => <button key={t} type="button" data-paint={t} aria-label={t} title={t} aria-pressed={t === value} onClick={() => onChange(t)} />)}
+  </div>
+);
 
 const inside = (space: Space): Space => ({
   ...space,
@@ -41,9 +75,10 @@ const inside = (space: Space): Space => ({
 });
 
 export function Measurements({ cardId, plan, change, onPlan }: { cardId: string; plan: Plan; change: Change; onPlan: (plan: Plan) => void }) {
-  const [space, setSpace] = useState<Space>(plan.space ?? START);
+  const [space, setSpace] = useState<Space>(() => (plan.space ? upgradeSpace(plan.space) : START));
   const [selected, setSelected] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
+  const [saving, setSaving] = useState<"" | "saving" | "saved">("");
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const view = useRef<Room3D | null>(null);
@@ -52,10 +87,21 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
   chosen.current = selected;
   const unsaved = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const sending = useRef(0);
+  // Take in changes made elsewhere, unless there is work here still to be saved.
+  useEffect(() => {
+    if (!plan.space || unsaved.current || sending.current) return;
+    const next = upgradeSpace(plan.space);
+    if (JSON.stringify(next) === JSON.stringify(upgradeSpace(latest.current))) return;
+    latest.current = next;
+    setSpace(next);
+  }, [plan.space]);
+
   const save = useRef(() => {});
   save.current = () => {
     unsaved.current = null;
-    void change(null, () => api.saveSpace(cardId, latest.current)).then((r) => r && onPlan(r.plan));
+    sending.current++;
+    void change(null, () => api.saveSpace(cardId, latest.current)).then((r) => { sending.current--; if (r) onPlan(r.plan); });
   };
   const edit = (next: (space: Space) => Space) => {
     latest.current = inside(next(latest.current));
@@ -92,13 +138,32 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
     edit((s) => ({
       ...s,
       blocks: [...s.blocks, {
-        id, name: "", paint: PAINTS[(s.blocks.length * 3 + 9) % PAINTS.length]!, up: 0,
+        ...BLOCK_DEFAULTS, id, name: "", paint: PAINTS[(s.blocks.length * 3 + 9) % PAINTS.length]!, up: 0,
         width: Math.min(80, s.width), depth: Math.min(60, s.depth), height: Math.min(90, s.height),
         left: Math.round(Math.max(0, s.width - 80) / 2), back: Math.round(Math.max(0, s.depth - 60) / 2),
       }],
     }));
     setSelected(id);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-block="${id}"] .block-name`)?.focus());
+  };
+
+  const snap = async () => {
+    setSaving("saving");
+    const result = await change(null, async () => {
+      const { blob, width, height } = await view.current!.snapshot();
+      const { key } = await api.upload(cardId, blob);
+      return api.addPictures(cardId, "mockups", [{ key, width, height }]);
+    });
+    if (result) onPlan(result.plan);
+    setSaving(result ? "saved" : "");
+    setTimeout(() => setSaving(""), 2200);
+  };
+
+  /** Sets something down on the highest thing underneath it. */
+  const rest = (b: Block) => {
+    const under = space.blocks.filter((o) => o.id !== b.id && o.up + o.height <= Math.max(b.up, 0) + b.height + o.height
+      && o.left < b.left + b.width && b.left < o.left + o.width && o.back < b.back + b.depth && b.back < o.back + o.depth && o.shape !== "shelves");
+    editBlock(b.id, { up: Math.max(0, ...under.map((o) => o.up + o.height)) });
   };
 
   const tooBig = (b: Block) => b.width > space.width || b.depth > space.depth || b.up + b.height > space.height;
@@ -109,6 +174,12 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
         <canvas ref={canvas} aria-label="3D model of the room. Everything in it is also listed below." role="img" />
         <div ref={overlay} className="room-labels" aria-hidden="true" />
         {broken && <p>This browser can't show the 3D view. The sizes below still work.</p>}
+        <div className="room-views">
+          <button onClick={() => view.current?.look(0, 0.1)}>Front</button>
+          <button onClick={() => view.current?.look(0.62, 0.5)}>Corner</button>
+          <button onClick={() => view.current?.look(0, 1.5)}>Above</button>
+          <button disabled={broken || saving !== ""} onClick={() => void snap()}>{saving === "saving" ? "Saving" : saving === "saved" ? "Saved to mock-ups" : "Save as mock-up"}</button>
+        </div>
         <div className="room-tools">
           <button aria-label="Turn left" onClick={() => view.current?.turnBy(-Math.PI / 4)}>↺</button>
           <button aria-label="Turn right" onClick={() => view.current?.turnBy(Math.PI / 4)}>↻</button>
@@ -124,12 +195,16 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
         <Cm label="Height" value={space.height} onChange={(height) => edit((s) => ({ ...s, height }))} />
         <span className="measure-unit">cm</span>
       </div>
+      <div className="surfaces">
+        <SurfacePicker label="Walls" value={space.walls} onChange={(walls) => edit((s) => ({ ...s, walls }))} />
+        <SurfacePicker label="Floor" value={space.floor} onChange={(floor) => edit((s) => ({ ...s, floor }))} />
+      </div>
 
       {space.blocks.map((b) => (
         <div key={b.id} className="block" data-block={b.id} data-selected={b.id === selected || undefined} data-paint={b.paint} onFocus={() => setSelected(b.id)}>
           <div className="measure-row">
             <div className="block-head">
-              <button className="swatch-button" aria-label={`Change colour, now ${b.paint}`} onClick={() => editBlock(b.id, { paint: PAINTS[(PAINTS.indexOf(b.paint) + 1) % PAINTS.length]! })} />
+              <i className="block-swatch" data-finish={b.finish} />
               <input className="block-name" value={b.name} maxLength={LIMITS.room} placeholder="Sofa, island, bath" aria-label="Name" onChange={(e) => editBlock(b.id, { name: e.target.value })} />
             </div>
             <Cm label="Width" value={b.width} onChange={(width) => editBlock(b.id, { width })} />
@@ -138,13 +213,32 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
             <button className="icon-button" aria-label={`Remove ${b.name || "this"}`} onClick={() => { setSelected(null); edit((s) => ({ ...s, blocks: s.blocks.filter((x) => x.id !== b.id) })); }}><Icon name="close" size={15} /></button>
           </div>
           {b.id === selected && (
-            <div className="measure-row block-place">
-              <button className="text-button" onClick={() => editBlock(b.id, { width: b.depth, depth: b.width })}>Turn 90°</button>
-              <Cm label="From left" min={0} value={b.left} onChange={(left) => editBlock(b.id, { left })} />
-              <Cm label="From back" min={0} value={b.back} onChange={(back) => editBlock(b.id, { back })} />
-              <Cm label="Off floor" min={0} value={b.up} onChange={(up) => editBlock(b.id, { up })} />
-              <span />
-            </div>
+            <>
+              <div className="measure-row block-more">
+                <div className="block-actions">
+                  <button className="text-button" onClick={() => editBlock(b.id, { width: b.depth, depth: b.width, turn: (b.turn + 90) % 360 })}>Turn 90°</button>
+                  <button className="text-button" onClick={() => rest(b)}>Rest on top</button>
+                </div>
+                <Cm label="From left" min={0} value={b.left} onChange={(left) => editBlock(b.id, { left })} />
+                <Cm label="From back" min={0} value={b.back} onChange={(back) => editBlock(b.id, { back })} />
+                <Cm label="Off floor" min={0} value={b.up} onChange={(up) => editBlock(b.id, { up })} />
+                <span />
+              </div>
+              <div className="block-look">
+                <Pick label="Shape" value={b.shape} options={SHAPES} names={SHAPE_NAME} onChange={(shape) => editBlock(b.id, { shape })} />
+                <Pick label="Finish" value={b.finish} options={FINISHES} names={FINISH_NAME} onChange={(finish) => editBlock(b.id, { finish })} />
+                {b.shape === "drawers" && <>
+                  <Cm label="Drawers" value={b.parts} max={12} onChange={(n) => editBlock(b.id, { parts: Math.round(n) })} />
+                  <Cm label="Margin" min={0} value={b.margin} onChange={(margin) => editBlock(b.id, { margin })} />
+                  <Cm label="Pulled out" min={0} value={b.open} onChange={(open) => editBlock(b.id, { open })} />
+                </>}
+                {b.shape === "shelves" && <>
+                  <Cm label="Rows" value={b.parts} max={12} onChange={(n) => editBlock(b.id, { parts: Math.round(n) })} />
+                  <label className="check"><input type="checkbox" checked={b.filled} onChange={(e) => editBlock(b.id, { filled: e.target.checked })} />Books</label>
+                </>}
+                {!OWN_COLOUR.includes(b.finish) && <Tints label="Colour" value={b.paint} onChange={(paint) => editBlock(b.id, { paint })} />}
+              </div>
+            </>
           )}
           {tooBig(b) && <p className="block-warning">Doesn't fit in this room</p>}
         </div>

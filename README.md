@@ -26,6 +26,8 @@ Upload photos, or paste a link to a pin or any web page to copy its picture. Pas
 
 Type in the size of the room and what goes in it, then drag things around in 3D. Pick something to see its gap to each wall. Everything is in centimetres.
 
+Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or tile drawn at real size. Any view can be saved as a mock-up, and an open card picks up changes made elsewhere within a few seconds.
+
 ![A kitchen laid out in 3D](docs/screenshots/measurements.jpg)
 
 ### Mock-ups

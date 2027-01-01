@@ -98,11 +98,39 @@ export interface Picture extends Image {
 
 export type Section = "mockups" | "mood";
 
+export const TINTS = ["white", "cream", "charcoal", ...PAINTS] as const;
+export type Tint = (typeof TINTS)[number];
+
+export const SHAPES = ["box", "drawers", "shelves", "cushion"] as const;
+export type Shape = (typeof SHAPES)[number];
+
+export const FINISHES = [
+  "plain", "plaster", "oak", "walnut", "parquet", "linen", "jute", "metro", "square", "zellige", "checker", "terrazzo",
+] as const;
+export type Finish = (typeof FINISHES)[number];
+
+export interface Surface {
+  finish: Finish;
+  tint: Tint;
+}
+
 /** Something standing in the room. Centimetres, measured from the back left corner. */
 export interface Block {
   id: string;
   name: string;
-  paint: Paint;
+  shape: Shape;
+  finish: Finish;
+  paint: Tint;
+  /** Which way the front faces: 0 is towards the viewer, then anticlockwise. */
+  turn: number;
+  /** How many drawers or rows of shelves. */
+  parts: number;
+  /** Drawers: the gap either side of each one. */
+  margin: number;
+  /** Drawers: how far they are pulled out. */
+  open: number;
+  /** Shelves: show books on them. */
+  filled: boolean;
   width: number;
   depth: number;
   height: number;
@@ -116,8 +144,19 @@ export interface Space {
   width: number;
   depth: number;
   height: number;
+  walls: Surface;
+  floor: Surface;
   blocks: Block[];
 }
+
+/** Rooms saved before finishes existed lack the newer fields. */
+export const BLOCK_DEFAULTS = { shape: "box", finish: "plain", turn: 0, parts: 2, margin: 5, open: 0, filled: true } as const;
+export const SPACE_DEFAULTS: { walls: Surface; floor: Surface } = {
+  walls: { finish: "plain", tint: "white" }, floor: { finish: "oak", tint: "white" },
+};
+export const upgradeSpace = (space: Space): Space => ({
+  ...SPACE_DEFAULTS, ...space, blocks: space.blocks.map((b) => ({ ...BLOCK_DEFAULTS, ...b })),
+});
 
 export interface Plan {
   mockups: Picture[];

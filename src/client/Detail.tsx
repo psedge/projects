@@ -146,6 +146,8 @@ function Composer({ cardId, change, onPosted, onError }: {
   );
 }
 
+const LIVE_MS = 4000;
+
 type Tab = "thread" | "mockups" | "mood" | "measure";
 
 export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRoom, onClose, onError }: {
@@ -170,10 +172,25 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
     return () => { current = false; clearTimeout(timer); };
   }, [card.id, card.comments, card.statusAt]);
 
+  // Counts changes made here, so a slower answer from before one is thrown away.
+  const edits = useRef(0);
+  const keepPlan = (next: Plan) => { edits.current++; setPlan(next); };
+  const keepThread = (next: Thread) => { edits.current++; setThread(next); };
+
   useEffect(() => {
     let current = true;
     api.plan(card.id).then((p) => current && setPlan(p)).catch((e: Error) => current && onError(e.message));
-    return () => { current = false; };
+    // Someone else, or an agent, may be working on this card at the same time.
+    const same = <T,>(next: T) => (now: T | null) => (JSON.stringify(now) === JSON.stringify(next) ? now : next);
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const before = edits.current;
+      const [p, t] = await Promise.all([api.plan(card.id), api.thread(card.id)]).catch(() => [null, null]);
+      if (!current || !p || !t || edits.current !== before) return;
+      setPlan(same(p));
+      setThread(same(t));
+    }, LIVE_MS);
+    return () => { current = false; clearInterval(timer); };
   }, [card.id]);
 
   useEffect(() => {
@@ -193,7 +210,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
 
   const remove = async (comment: Comment) => {
     const result = await change(null, () => api.deleteComment(card.id, comment.id));
-    if (result) setThread(result.thread);
+    if (result) keepThread(result.thread);
   };
 
   const entry = (e: Entry) => e.kind === "move" ? (
@@ -236,9 +253,9 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
           <Editable className="description" aria-label="Description" placeholder="Measurements, materials, who to call" value={card.description} maxLength={LIMITS.description} onSave={(description) => onPatch({ description })} />
 
           <div className="field wide tabs"><Segmented<Tab> label="Section" value={tab} options={tabs} onChange={setTab} /></div>
-          {tab === "measure" && plan && <Measurements cardId={card.id} plan={plan} change={change} onPlan={setPlan} />}
+          {tab === "measure" && plan && <Measurements cardId={card.id} plan={plan} change={change} onPlan={keepPlan} />}
           {(tab === "mockups" || tab === "mood") && plan && (
-            <Pictures key={tab} section={tab} cardId={card.id} plan={plan} thread={thread} change={change} onPlan={setPlan} onZoom={setZoomed} onError={onError} />
+            <Pictures key={tab} section={tab} cardId={card.id} plan={plan} thread={thread} change={change} onPlan={keepPlan} onZoom={setZoomed} onError={onError} />
           )}
 
           {tab === "thread" && <><section className="thread" aria-label="Thread">
@@ -252,7 +269,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
             <div ref={end} />
           </section>
           <Composer cardId={card.id} change={change} onError={onError} onPosted={(t) => {
-            setThread(t);
+            keepThread(t);
             setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 260);
           }} /></>}
           <footer className="detail-foot">

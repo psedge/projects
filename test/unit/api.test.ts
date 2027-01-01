@@ -218,8 +218,11 @@ describe("plans", () => {
     const block = { id: "a", name: "Island", paint: "putty", width: 120, depth: 80, height: 90, left: 10, back: 0, up: 0 };
     const space = { width: 400, depth: 300.04, height: 240, blocks: [block] };
     const { plan } = await ok<Changed>(call("PUT", `/api/cards/${id}/space`, space));
-    expect(plan.space).toEqual({ ...space, depth: 300 });
-    for (const bad of [{ width: 0 }, { height: "tall" }, { blocks: [{ ...block, left: -1 }] }, { blocks: null }]) {
+    // Older rooms have no finishes, and get sensible ones.
+    expect(plan.space).toMatchObject({ ...space, depth: 300, floor: { finish: "oak" }, blocks: [{ ...block, shape: "box", turn: 0 }] });
+    const dressed = { ...space, walls: { finish: "zellige", tint: "sage" }, blocks: [{ ...block, shape: "drawers", finish: "walnut", turn: 90, parts: 3, margin: 10, open: 40, filled: false }] };
+    expect((await ok<Changed>(call("PUT", `/api/cards/${id}/space`, dressed))).plan.space).toMatchObject({ ...dressed, depth: 300 });
+    for (const bad of [{ width: 0 }, { height: "tall" }, { blocks: [{ ...block, left: -1 }] }, { blocks: null }, { walls: { finish: "gold", tint: "sage" } }, { blocks: [{ ...block, parts: 99 }] }]) {
       expect((await call("PUT", `/api/cards/${id}/space`, { ...space, ...bad })).status).toBe(400);
     }
     await call("DELETE", `/api/cards/${id}`);

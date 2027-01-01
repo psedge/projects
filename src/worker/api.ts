@@ -1,6 +1,6 @@
 import {
-  findUrls, LIMITS, PAINTS, POINTS, STATUSES,
-  type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Section, type Space, type Status, type Thread,
+  BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, PAINTS, POINTS, SHAPES, SPACE_DEFAULTS, STATUSES, TINTS,
+  type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Section, type Space, type Status, type Surface, type Thread,
 } from "../shared/types";
 import type { Env } from "./index";
 import { readLimited, storeImage } from "./media";
@@ -89,14 +89,29 @@ function parseSpace(input: Input): Space {
   if (!Array.isArray(input.blocks) || input.blocks.length > LIMITS.blocks) {
     throw new HttpError(400, `A room can hold up to ${LIMITS.blocks} things.`);
   }
+  const surface = (value: unknown, usual: Surface, name: string): Surface => {
+    if (value === undefined) return usual;
+    const { finish, tint } = (value ?? {}) as Input;
+    return { finish: oneOf(finish, FINISHES, name), tint: oneOf(tint, TINTS, name) };
+  };
+  const usual = BLOCK_DEFAULTS;
   return {
+    walls: surface(input.walls, SPACE_DEFAULTS.walls, "Walls"),
+    floor: surface(input.floor, SPACE_DEFAULTS.floor, "Floor"),
     width: length(input.width, "Width", 1),
     depth: length(input.depth, "Depth", 1),
     height: length(input.height, "Height", 1),
     blocks: input.blocks.map((b: Input) => ({
       id: text(b?.id, "Id", 40, true),
       name: text(b.name, "Name", LIMITS.room),
-      paint: oneOf(b.paint, PAINTS, "Paint"),
+      shape: oneOf(b.shape ?? usual.shape, SHAPES, "Shape"),
+      finish: oneOf(b.finish ?? usual.finish, FINISHES, "Finish"),
+      paint: oneOf(b.paint, TINTS, "Colour"),
+      turn: oneOf(b.turn ?? usual.turn, [0, 90, 180, 270], "Turn"),
+      parts: oneOf(b.parts ?? usual.parts, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "Count"),
+      margin: length(b.margin ?? usual.margin, "Margin", 0),
+      open: length(b.open ?? usual.open, "Opening", 0),
+      filled: oneOf(b.filled ?? usual.filled, [true, false], "Books"),
       width: length(b.width, "Width", 1),
       depth: length(b.depth, "Depth", 1),
       height: length(b.height, "Height", 1),

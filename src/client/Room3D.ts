@@ -1,14 +1,11 @@
 import {
-  AmbientLight, BoxGeometry, BufferGeometry, Color, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group, LineBasicMaterial,
-  LineSegments, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, ShadowMaterial,
-  Vector2, Vector3, WebGLRenderer,
+  BoxGeometry, BufferGeometry, Color, DirectionalLight, EdgesGeometry, Float32BufferAttribute, Group, HemisphereLight, LineBasicMaterial,
+  LineSegments, Mesh, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, type Object3D,
 } from "three";
-import type { Block, Paint, Space } from "../shared/types";
+import type { Block, Space, Surface } from "../shared/types";
+import { material } from "./finishes";
+import { build } from "./shapes";
 
-const PAINT: Record<Paint, string> = {
-  ochre: "#d3ab5c", clay: "#c98268", rose: "#cf929b", lilac: "#a593c4", denim: "#6480ae",
-  sky: "#8fb6cc", teal: "#55969a", fern: "#68997a", sage: "#a9bb97", putty: "#b1a99b",
-};
 const SNAP = 6;
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(Math.max(low, high), n));
 
@@ -27,8 +24,8 @@ export class Room3D {
   private scene = new Scene();
   private camera = new PerspectiveCamera(28, 1, 10, 60000);
   private model = new Group();
-  private sun = new DirectionalLight(0xffffff, 2.1);
-  private meshes = new Map<string, Mesh>();
+  private sun = new DirectionalLight(0xfff1de, 1.35);
+  private meshes = new Map<string, Object3D>();
   private labels: Label[] = [];
   private space: Space | null = null;
   private selected: string | null = null;
@@ -46,9 +43,11 @@ export class Room3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.6;
     this.sun.shadow.radius = 6;
-    this.scene.add(new AmbientLight(0xffffff, 1.7), this.sun, this.sun.target, this.model);
+    this.scene.add(new HemisphereLight(0xffffff, 0xe6dccd, 2.65), this.sun, this.sun.target, this.model);
     this.watch = new ResizeObserver(() => this.draw());
     this.watch.observe(canvas.parentElement!);
     this.theme = new MutationObserver(() => this.space && this.set(this.space, this.selected));
@@ -65,6 +64,31 @@ export class Room3D {
     this.renderer.dispose();
   }
 
+  look(turn: number, pitch: number) {
+    // Go the short way round.
+    this.turn.to = turn + Math.round((this.turn.now - turn) / (2 * Math.PI)) * 2 * Math.PI;
+    this.pitch.to = pitch;
+    this.draw();
+  }
+
+  /** The current view as a picture, without the labels and measuring lines. */
+  async snapshot(): Promise<{ blob: Blob; width: number; height: number }> {
+    const [width, height] = [1800, 1350];
+    const chrome: Object3D[] = [];
+    this.model.traverse((o) => { if (o.userData.chrome && o.visible) chrome.push(o); });
+    for (const o of chrome) o.visible = false;
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setPixelRatio(1);
+    this.scene.background = new Color("#f2f4f4");
+    this.shoot(width, height);
+    const blob = new Promise<Blob>((resolve, reject) => this.canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not save the view."))), "image/webp", 0.92));
+    this.scene.background = null;
+    for (const o of chrome) o.visible = true;
+    this.renderer.setPixelRatio(ratio);
+    this.render();
+    return { blob: await blob, width, height };
+  }
+
   turnBy(radians: number) { this.turn.to += radians; this.draw(); }
   zoomBy(factor: number) { this.zoom.to = clamp(this.zoom.to * factor, 0.5, 3); this.draw(); }
 
@@ -76,42 +100,44 @@ export class Room3D {
     const css = getComputedStyle(document.documentElement);
     const ink = new Color(css.getPropertyValue("--ink").trim());
     const line = new Color(css.getPropertyValue("--ink-2").trim());
-    const wall = new Color(css.getPropertyValue("--well").trim());
 
     // Each wall faces inwards and hides when seen from behind, so the near ones open up.
-    const face = (width: number, height: number, place: (m: Mesh) => void, shade = 1) => {
-      const mesh = new Mesh(new PlaneGeometry(width, height), new MeshLambertMaterial({ color: wall.clone().multiplyScalar(shade), emissive: wall, emissiveIntensity: 0.18 }));
+    const face = (width: number, height: number, surface: Surface, place: (m: Mesh) => void) => {
+      const geometry = new PlaneGeometry(width, height);
+      const uv = geometry.attributes.uv!;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * width, uv.getY(i) * height);
+      const mesh = new Mesh(geometry, material(surface.finish, surface.tint));
+      mesh.receiveShadow = true;
       place(mesh);
       this.model.add(mesh);
-      const edge = new LineSegments(new EdgesGeometry(mesh.geometry), new LineBasicMaterial({ color: line, transparent: true, opacity: 0.55 }));
+      const edge = new LineSegments(new EdgesGeometry(geometry), new LineBasicMaterial({ color: line, transparent: true, opacity: 0.45 }));
       edge.userData.wall = mesh;
       edge.position.copy(mesh.position);
       edge.rotation.copy(mesh.rotation);
       this.model.add(edge);
     };
-    face(w, h, (m) => m.position.set(w / 2, h / 2, 0));
-    face(w, h, (m) => { m.position.set(w / 2, h / 2, d); m.rotation.y = Math.PI; });
-    face(d, h, (m) => { m.position.set(0, h / 2, d / 2); m.rotation.y = Math.PI / 2; }, 0.96);
-    face(d, h, (m) => { m.position.set(w, h / 2, d / 2); m.rotation.y = -Math.PI / 2; }, 0.96);
-    face(w, d, (m) => { m.position.set(w / 2, 0, d / 2); m.rotation.x = -Math.PI / 2; }, 0.98);
-    const shadow = new Mesh(new PlaneGeometry(w, d), new ShadowMaterial({ opacity: 0.17 }));
-    shadow.position.set(w / 2, 0.3, d / 2);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.receiveShadow = true;
-    this.model.add(shadow);
+    face(w, h, space.walls, (m) => m.position.set(w / 2, h / 2, 0));
+    face(w, h, space.walls, (m) => { m.position.set(w / 2, h / 2, d); m.rotation.y = Math.PI; });
+    face(d, h, space.walls, (m) => { m.position.set(0, h / 2, d / 2); m.rotation.y = Math.PI / 2; });
+    face(d, h, space.walls, (m) => { m.position.set(w, h / 2, d / 2); m.rotation.y = -Math.PI / 2; });
+    face(w, d, space.floor, (m) => { m.position.set(w / 2, 0, d / 2); m.rotation.x = -Math.PI / 2; });
 
     for (const b of space.blocks) {
-      const mesh = new Mesh(new BoxGeometry(b.width, b.height, b.depth), new MeshLambertMaterial({ color: PAINT[b.paint] }));
-      mesh.castShadow = true;
-      mesh.userData.id = b.id;
-      mesh.add(new LineSegments(new EdgesGeometry(mesh.geometry), new LineBasicMaterial({ color: ink, transparent: true, opacity: b.id === selected ? 1 : 0.35 })));
-      this.meshes.set(b.id, mesh);
-      this.model.add(mesh);
+      const holder = new Group();
+      holder.userData.id = b.id;
+      holder.add(build(b));
+      if (b.id === selected) {
+        const outline = new LineSegments(new EdgesGeometry(new BoxGeometry(b.width, b.height, b.depth)), new LineBasicMaterial({ color: ink }));
+        outline.userData.chrome = true;
+        holder.add(outline);
+      }
+      this.meshes.set(b.id, holder);
+      this.model.add(holder);
       this.place(b);
     }
 
     const reach = Math.max(w, d, h);
-    this.sun.position.set(w * 0.5 - reach * 0.75, h + reach * 1.1, d * 0.5 + reach * 0.55);
+    this.sun.position.set(w * 0.5 - reach * 0.5, h + reach * 0.75, d * 0.5 + reach * 1.25);
     this.sun.target.position.set(w / 2, 0, d / 2);
     Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 5 });
     this.sun.shadow.camera.updateProjectionMatrix();
@@ -153,11 +179,11 @@ export class Room3D {
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
     const lines = new LineSegments(geometry, new LineBasicMaterial({ color: new Color(getComputedStyle(document.documentElement).getPropertyValue("--danger").trim()) }));
-    lines.userData.gaps = true;
+    lines.userData.gaps = lines.userData.chrome = true;
     this.model.add(lines);
   }
 
-  private discard(object: import("three").Object3D) {
+  private discard(object: Object3D) {
     object.traverse((o) => {
       if (o instanceof Mesh || o instanceof LineSegments) { o.geometry.dispose(); (o.material as LineBasicMaterial).dispose(); }
     });
@@ -181,7 +207,6 @@ export class Room3D {
     if (!this.space) return;
     const box = this.canvas.parentElement!.getBoundingClientRect();
     if (!box.width || !box.height) return;
-    const { width: w, depth: d, height: h } = this.space;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let moving = false;
     for (const v of [this.turn, this.pitch, this.zoom]) {
@@ -189,27 +214,39 @@ export class Room3D {
       if (Math.abs(v.to - v.now) > 0.0005) moving = true; else v.now = v.to;
     }
 
-    this.renderer.setSize(box.width, box.height, false);
-    this.camera.aspect = box.width / box.height;
-    const radius = Math.hypot(w, d, h) / 2;
-    const half = (this.camera.fov / 2) * (Math.PI / 180);
-    const distance = (radius / Math.sin(Math.atan(Math.tan(half) * Math.min(1, this.camera.aspect)))) * 0.92 / this.zoom.now;
-    const centre = new Vector3(w / 2, h * 0.38, d / 2);
-    this.camera.position.set(
-      centre.x + Math.sin(this.turn.now) * Math.cos(this.pitch.now) * distance,
-      centre.y + Math.sin(this.pitch.now) * distance,
-      centre.z + Math.cos(this.turn.now) * Math.cos(this.pitch.now) * distance,
-    );
-    this.camera.lookAt(centre);
-    this.camera.updateProjectionMatrix();
-    this.camera.updateMatrixWorld();
+    this.shoot(box.width, box.height);
+    this.write(box.width, box.height);
+    if (moving) this.draw();
+  }
+
+  private shoot(width: number, height: number) {
+    const { width: w, depth: d, height: h } = this.space!;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    // Start well back, then close in until the room's corners just fit the frame.
+    const centre = new Vector3(w / 2, h * 0.47, d / 2);
+    const way = new Vector3(Math.sin(this.turn.now) * Math.cos(this.pitch.now), Math.sin(this.pitch.now), Math.cos(this.turn.now) * Math.cos(this.pitch.now));
+    const corners = [0, w].flatMap((x) => [0, h].flatMap((y) => [0, d].map((z) => new Vector3(x, y, z))));
+    const stand = (distance: number) => {
+      this.camera.position.copy(centre).addScaledVector(way, distance);
+      this.camera.lookAt(centre);
+      this.camera.updateProjectionMatrix();
+      this.camera.updateMatrixWorld();
+    };
+    let near = Math.hypot(w, d, h) / 2;
+    let far = near * 12;
+    for (let i = 0; i < 18; i++) {
+      const middle = (near + far) / 2;
+      stand(middle);
+      const fits = corners.every((c) => { const p = c.clone().project(this.camera); return Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.88; });
+      if (fits) far = middle; else near = middle;
+    }
+    stand(far / this.zoom.now);
     for (const o of this.model.children) {
       const wall = o.userData.wall as Mesh | undefined;
       if (wall) o.visible = new Vector3(0, 0, 1).applyQuaternion(wall.quaternion).dot(this.camera.position.clone().sub(wall.position)) > 0;
     }
     this.renderer.render(this.scene, this.camera);
-    this.write(box.width, box.height);
-    if (moving) this.draw();
   }
 
   private write(width: number, height: number) {
@@ -256,9 +293,11 @@ export class Room3D {
       if (pointers.size === 2) { mode = null; spread = gap(); moved = 99; return; }
       moved = 0;
       aim(e);
-      const hit = ray.intersectObjects([...this.meshes.values()], false)[0];
-      const block = hit && this.space!.blocks.find((b) => b.id === hit.object.userData.id);
-      if (!block) { mode = "turn"; return; }
+      const hit = ray.intersectObjects([...this.meshes.values()], true).find((x) => !(x.object instanceof LineSegments));
+      let owner: Object3D | null = hit?.object ?? null;
+      while (owner && !owner.userData.id) owner = owner.parent;
+      const block = owner && this.space!.blocks.find((b) => b.id === owner.userData.id);
+      if (!hit || !block) { mode = "turn"; return; }
       // Slide along the level where it was grabbed, so it stays under the finger.
       mode = { id: block.id, plane: new Plane(new Vector3(0, 1, 0), -hit.point.y), dx: hit.point.x - block.left, dz: hit.point.z - block.back };
       if (this.selected !== block.id) this.onSelect(block.id);

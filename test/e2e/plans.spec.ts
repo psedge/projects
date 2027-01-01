@@ -93,3 +93,22 @@ test("measurements: add, size, drag in 3D, and keep", async ({ page }) => {
   await page.getByLabel("Name", { exact: true }).focus();
   await expect(page.locator(".block").getByLabel("From left, cm")).toHaveValue(after);
 });
+
+test("dress a room, save the view, and see changes made elsewhere", async ({ page }) => {
+  await openNew(page, "Nook");
+  const id = new URL(page.url()).searchParams.get("card")!.replace("HOME-", "");
+  await page.getByRole("radio", { name: "Measurements" }).click();
+  await page.getByLabel("Walls", { exact: true }).selectOption("zellige");
+  await page.getByRole("button", { name: "Add something" }).click();
+  await page.getByLabel("Shape").selectOption("drawers");
+  await page.getByLabel("Pulled out, cm").fill("30");
+  await page.getByLabel("Finish").selectOption("oak");
+  await expect.poll(async () => (await (await page.request.get(`/api/cards/${id}/plan`)).json()).space?.blocks[0]).toMatchObject({ shape: "drawers", open: 30, finish: "oak" });
+  await page.getByRole("button", { name: "Save as mock-up" }).click();
+  await expect(page.getByRole("radio", { name: "Mock-ups 1" })).toBeVisible();
+
+  const { space } = await (await page.request.get(`/api/cards/${id}/plan`)).json();
+  expect(space.walls.finish).toBe("zellige");
+  await page.request.put(`/api/cards/${id}/space`, { data: { ...space, width: 222 } });
+  await expect(page.locator(".room-size").first()).toHaveText("222", { timeout: 9000 });
+});
