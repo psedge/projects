@@ -36,6 +36,10 @@ Blocks can be drawers, bookshelves or cushions, finished in timber, fabric or ti
 
 ![A kitchen laid out in 3D](docs/screenshots/measurements.jpg)
 
+Each room can have a layout of its own, under **Edit rooms**: its size, finishes and whatever is always there. Every project in the room starts from it, and follows it until someone changes something in that project. From then on the project keeps its own copy, which can become the room's layout or be dropped to go back to it.
+
+![The layout of a room](docs/screenshots/room-layout.jpg)
+
 ### Mock-ups
 
 Pictures of the whole room as it could be, generated with something like Midjourney, sketched, or saved from the 3D view. They take the same reactions and comments. The newest one becomes the card's cover. Pictures posted in the thread stay in the thread.
@@ -57,7 +61,7 @@ Keys: `N` new project, `/` search, `Enter` open a card, `Alt` + arrows move it, 
 One Cloudflare Worker serves the page and the API. R2 is the only storage:
 
 ```
-db/board.json            rooms and cards
+db/board.json            rooms, their layouts, and cards
 db/threads/<card>.json   one thread per card
 db/plans/<card>.json     mock-ups, mood board, measurements and to-dos
 media/<card>/<file>      mock-ups and captured preview pictures

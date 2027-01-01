@@ -280,6 +280,20 @@ describe("plans", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("keeps a layout on a room, and lets a project go back to it", async () => {
+    const { id, board } = await add("Kitchen");
+    const room = find(board, id).roomId;
+    const space = { width: 420, depth: 340, height: 240, blocks: [] };
+    const saved = await ok<Changed>(call("PUT", `/api/rooms/${room}/space`, space));
+    expect(saved.board.rooms.find((r) => r.id === room)!.space).toMatchObject(space);
+    const renamed = await ok<Changed>(call("PATCH", `/api/rooms/${room}`, { name: "Galley" }));
+    expect(renamed.board.rooms.find((r) => r.id === room)).toMatchObject({ name: "Galley", space });
+    expect((await ok<Changed>(call("PUT", `/api/cards/${id}/space`, { ...space, width: 300 }))).plan.space).toMatchObject({ width: 300 });
+    expect((await ok<Changed>(call("DELETE", `/api/cards/${id}/space`))).plan.space).toBeNull();
+    expect((await call("PUT", `/api/rooms/${room}/space`, { ...space, width: 0 })).status).toBe(400);
+    expect((await call("PUT", "/api/rooms/nowhere/space", space)).status).toBe(404);
+  });
+
   it("saves a room, rejects nonsense, and deletes the lot with the card", async () => {
     const { id } = await add("Kitchen");
     const block = { id: "a", name: "Island", paint: "putty", width: 120, depth: 80, height: 90, left: 10, back: 0, up: 0 };

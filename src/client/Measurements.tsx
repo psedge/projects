@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   BLOCK_DEFAULTS, FINISHES, LIMITS, PAINTS, SHAPES, SPACE_DEFAULTS, TINTS, upgradeSpace,
-  type Block, type Finish, type Plan, type Shape, type Space, type Surface, type Tint,
+  type Block, type Finish, type Plan, type Room, type Shape, type Space, type Surface, type Tint,
 } from "../shared/types";
 import { api } from "./api";
 import type { Change } from "./Detail";
@@ -74,8 +74,63 @@ const inside = (space: Space): Space => ({
   })),
 });
 
-export function Measurements({ cardId, plan, change, onPlan }: { cardId: string; plan: Plan; change: Change; onPlan: (plan: Plan) => void }) {
-  const [space, setSpace] = useState<Space>(() => (plan.space ? upgradeSpace(plan.space) : START));
+const sized = (s: Space) => `${s.width} × ${s.depth} × ${s.height}`;
+
+/** Asks once more before replacing something that can't be brought back. */
+function Sure({ label, sure, ask, onClick }: { label: string; sure: string; ask: boolean; onClick: () => void }) {
+  const [asked, setAsked] = useState(false);
+  return (
+    <button type="button" className={asked ? "text-button danger" : "text-button"} onBlur={() => setAsked(false)}
+      onClick={() => { if (ask && !asked) return setAsked(true); setAsked(false); onClick(); }}>{asked ? sure : label}</button>
+  );
+}
+
+/** A project's measurements. They come from its room until something here is changed. */
+export function CardMeasurements({ cardId, room, plan, change, onPlan }: { cardId: string; room: Room; plan: Plan; change: Change; onPlan: (plan: Plan) => void }) {
+  const keep = (result: { plan: Plan } | null) => { if (result) onPlan(result.plan); return result; };
+  const { space: own } = plan;
+  return (
+    <Measurements own={own} inherited={room.space} save={async (space) => keep(await change(null, () => api.saveSpace(cardId, space)))}
+      snap={async (take) => keep(await change(null, async () => {
+        const { blob, width, height } = await take();
+        const { key } = await api.upload(cardId, blob);
+        return api.addPictures(cardId, "mockups", [{ key, width, height }]);
+      }))}
+      note={({ space, edit, instead }) => (
+        <div className="layout-note" role="status">
+          {own ? (
+            <>
+              <span>This project has its own layout.</span>
+              {room.space && sized(room.space) !== sized(space) && (
+                <button type="button" className="text-button" onClick={() => edit((s) => ({ ...s, width: room.space!.width, depth: room.space!.depth, height: room.space!.height }))}>Use {room.name}'s size, {sized(room.space)}</button>
+              )}
+              {room.space && <Sure ask label={`Go back to ${room.name}'s`} sure="Discard this project's layout" onClick={() => void instead(async () => keep(await change(null, () => api.clearSpace(cardId))))} />}
+              <Sure ask={Boolean(room.space)} label={`Use for all of ${room.name}`} sure={`Replace ${room.name}'s layout`} onClick={() => void instead(async (latest) => {
+                // The room now holds this layout, so the project can go back to following it.
+                if (!(await change(null, () => api.saveRoomSpace(room.id, latest)))) return null;
+                return keep(await change(null, () => api.clearSpace(cardId)));
+              })} />
+            </>
+          ) : room.space ? <span>This is {room.name}'s layout. Change anything and this project keeps its own copy.</span>
+            : <span>{room.name} has no layout yet, so this is an example size.</span>}
+        </div>
+      )} />
+  );
+}
+
+interface Note {
+  space: Space;
+  edit: (next: (space: Space) => Space) => void;
+  /** Runs something in place of the save that is waiting, and saves after all if it fails. */
+  instead: (run: (latest: Space) => Promise<unknown>) => Promise<void>;
+}
+
+export function Measurements({ own, inherited, save: send, snap: keepView, note }: {
+  own: Space | null; inherited?: Space; save: (space: Space) => Promise<unknown>;
+  snap?: (take: Room3D["snapshot"]) => Promise<unknown>; note?: (tools: Note) => React.ReactNode;
+}) {
+  const source = own ?? inherited ?? START;
+  const [space, setSpace] = useState<Space>(() => upgradeSpace(source));
   const [selected, setSelected] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
   const [saving, setSaving] = useState<"" | "saving" | "saved">("");
@@ -88,20 +143,32 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
   const unsaved = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const sending = useRef(0);
+  const [settled, setSettled] = useState(0);
   // Take in changes made elsewhere, unless there is work here still to be saved.
   useEffect(() => {
-    if (!plan.space || unsaved.current || sending.current) return;
-    const next = upgradeSpace(plan.space);
+    if (unsaved.current || sending.current) return;
+    const next = upgradeSpace(source);
     if (JSON.stringify(next) === JSON.stringify(upgradeSpace(latest.current))) return;
     latest.current = next;
     setSpace(next);
-  }, [plan.space]);
+  }, [source, settled]);
 
   const save = useRef(() => {});
   save.current = () => {
     unsaved.current = null;
     sending.current++;
-    void change(null, () => api.saveSpace(cardId, latest.current)).then((r) => { sending.current--; if (r) onPlan(r.plan); });
+    // A failed save stays on screen, to be sent with the next edit.
+    void send(latest.current).then((ok) => { sending.current--; if (ok) setSettled((n) => n + 1); });
+  };
+  const instead = async (run: (latest: Space) => Promise<unknown>) => {
+    const waiting = unsaved.current;
+    if (waiting) clearTimeout(waiting);
+    unsaved.current = null;
+    sending.current++;
+    const ok = await run(latest.current);
+    sending.current--;
+    if (ok) setSettled((n) => n + 1);
+    else if (waiting && !unsaved.current) save.current();
   };
   const edit = (next: (space: Space) => Space) => {
     latest.current = inside(next(latest.current));
@@ -149,12 +216,7 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
 
   const snap = async () => {
     setSaving("saving");
-    const result = await change(null, async () => {
-      const { blob, width, height } = await view.current!.snapshot();
-      const { key } = await api.upload(cardId, blob);
-      return api.addPictures(cardId, "mockups", [{ key, width, height }]);
-    });
-    if (result) onPlan(result.plan);
+    const result = await keepView!(() => view.current!.snapshot());
     setSaving(result ? "saved" : "");
     setTimeout(() => setSaving(""), 2200);
   };
@@ -178,7 +240,7 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
           <button onClick={() => view.current?.look(0, 0.1)}>Front</button>
           <button onClick={() => view.current?.look(0.62, 0.5)}>Corner</button>
           <button onClick={() => view.current?.look(0, 1.5)}>Above</button>
-          <button disabled={broken || saving !== ""} onClick={() => void snap()}>{saving === "saving" ? "Saving" : saving === "saved" ? "Saved to mock-ups" : "Save as mock-up"}</button>
+          {keepView && <button disabled={broken || saving !== ""} onClick={() => void snap()}>{saving === "saving" ? "Saving" : saving === "saved" ? "Saved to mock-ups" : "Save as mock-up"}</button>}
         </div>
         <div className="room-tools">
           <button aria-label="Turn left" onClick={() => view.current?.turnBy(-Math.PI / 4)}>↺</button>
@@ -188,6 +250,7 @@ export function Measurements({ cardId, plan, change, onPlan }: { cardId: string;
         </div>
       </div>
 
+      {note?.({ space, edit, instead })}
       <div className="measure-row">
         <h4>Room</h4>
         <Cm label="Width" value={space.width} onChange={(width) => edit((s) => ({ ...s, width }))} />

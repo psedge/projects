@@ -20,6 +20,8 @@ export interface Room {
   id: string;
   name: string;
   paint: Paint;
+  /** What projects in this room start from, until they have a layout of their own. */
+  space?: Space;
 }
 
 export interface Card {
@@ -193,6 +195,7 @@ export const upgradeSpace = (space: Space): Space => ({
 export interface Plan {
   mockups: Picture[];
   mood: Picture[];
+  /** This project's own layout, or null while it follows its room. */
   space: Space | null;
   todos: Todo[];
 }

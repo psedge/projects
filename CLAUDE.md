@@ -57,6 +57,7 @@ If you see that error, another session has the browser. Don't kill it. Use the A
 | Pull in a pin or web page | On the mood board, `fill` "Link to a picture", press Enter, then `wait_for` the count to go up |
 | Resize the room or a thing in it | `fill` the "Width, cm" style boxes. Each thing repeats the same labels, so match by position in the snapshot |
 | Change a finish or shape | `fill` the "Walls", "Floor", "Finish" or "Shape" list with the option's visible name |
+| Set the layout projects start from | On the board, `click` "Edit rooms", then "Layout for …" |
 | Look around in 3D | `click` "Front", "Corner" or "Above" |
 | Keep the current 3D view | `click` "Save as mock-up", then `wait_for` "Saved to mock-ups" |
 | Move a card between columns | `drag` the card's button onto the column's heading |
@@ -82,7 +83,7 @@ async () => (await fetch("/api/cards/1/plan")).json()
 No login is needed from home. Card ids are the number alone: `HOME-1` is `1`.
 
 ```sh
-curl -s $BOARD/api/board              # rooms and cards
+curl -s $BOARD/api/board              # rooms, their layouts, and cards
 curl -s $BOARD/api/cards/1/thread     # comments, photos, captured links
 curl -s $BOARD/api/cards/1/plan       # mock-ups, mood board, room, to-dos
 curl -s $BOARD/media/1/<file> -o scratch/photo.webp   # a picture, by its "key"
@@ -105,6 +106,8 @@ React and comment the same way on a thread post (`comments/<id>`), a mock-up or 
 curl -s -X PATCH $BOARD/api/cards/1/comments/<id> -d '{"author": "Claude", "star": true}'
 curl -s $BOARD/api/cards/1/comments/<id>/replies -d '{"author": "Claude", "body": "Fits with 4 cm to spare."}'
 ```
+
+**Rooms have layouts too.** Each room in `/api/board` may have a `space`. A project whose plan has `space: null` follows its room, so read the room's instead. The first `PUT` to the card gives it its own copy, so start from the room's layout. `DELETE /api/cards/1/space` drops that copy. `PUT /api/rooms/<id>/space` changes every project that follows the room, so ask first.
 
 `PUT /api/cards/1/space` replaces the **whole** room, so send back everything you read along with your change. The fields are in `src/shared/types.ts` (`Space` and `Block`). The routes are in `src/worker/api.ts`.
 

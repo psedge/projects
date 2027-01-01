@@ -7,7 +7,7 @@ import {
 import { api, type CardPatch } from "./api";
 import { useLive } from "./live";
 import { Lightbox, type Zoomed } from "./Lightbox";
-import { Measurements } from "./Measurements";
+import { CardMeasurements } from "./Measurements";
 import { Pictures } from "./Pictures";
 import { useMyName } from "./me";
 import { Responses } from "./Responses";
@@ -274,7 +274,7 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
           {plan && <div className="field"><h3>To do</h3><Todos cardId={card.id} plan={plan} edit={editPlan} /></div>}
 
           <div className="field wide tabs"><Segmented<Tab> label="Section" value={tab} options={tabs} onChange={setTab} /></div>
-          {tab === "measure" && plan && <Measurements cardId={card.id} plan={plan} change={change} onPlan={keepPlan} />}
+          {tab === "measure" && plan && <CardMeasurements cardId={card.id} room={room} plan={plan} change={change} onPlan={keepPlan} />}
           {(tab === "mockups" || tab === "mood") && plan && (
             <Pictures key={tab} section={tab} cardId={card.id} plan={plan} change={change} edit={editPlan} onPlan={keepPlan} onZoom={setZoomed} onError={onError} />
           )}

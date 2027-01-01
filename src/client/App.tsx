@@ -6,6 +6,7 @@ import { BoardView, type Sort } from "./BoardView";
 import { Detail } from "./Detail";
 import { onNewVersion } from "./live";
 import { useMyName } from "./me";
+import { RoomLayout } from "./RoomLayout";
 import { Settings } from "./Settings";
 import { Editable, Icon, Segmented, Toasts } from "./parts";
 import { moveLocal, patchLocal, useBoard } from "./useBoard";
@@ -42,8 +43,8 @@ function useTheme() {
   return { dark, toggle };
 }
 
-function Rooms({ board, onChange, onAdd, onClose }: {
-  board: Board; onChange: ReturnType<typeof useBoard>["change"]; onAdd: (name: string) => Promise<string | null>; onClose: () => void;
+function Rooms({ board, onChange, onAdd, onClose, onLayout }: {
+  onLayout: (id: string) => void; board: Board; onChange: ReturnType<typeof useBoard>["change"]; onAdd: (name: string) => Promise<string | null>; onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -65,6 +66,7 @@ function Rooms({ board, onChange, onAdd, onClose }: {
           <div key={r.id} className="rooms-row" data-paint={r.paint}>
             <button className="swatch-button" title="Change paint" aria-label={`Change paint for ${r.name}, now ${r.paint}`} onClick={() => void onChange(local({ paint: next }), () => api.patchRoom(r.id, { paint: next }))} />
             <Editable value={r.name} singleLine required maxLength={40} aria-label="Room name" onSave={(n) => void onChange(local({ name: n }), () => api.patchRoom(r.id, { name: n }))} />
+            <button className="text-button" aria-label={`Layout for ${r.name}`} onClick={() => onLayout(r.id)}>{r.space ? `${r.space.width} × ${r.space.depth}` : "Set layout"}</button>
             <button className="icon-button" aria-label={`Delete ${r.name}`} disabled={used || board.rooms.length === 1} title={used ? "Has projects in it" : "Delete room"}
               onClick={() => void onChange((b) => ({ ...b, rooms: b.rooms.filter((x) => x.id !== r.id) }), () => api.deleteRoom(r.id))}><Icon name="trash" size={16} /></button>
           </div>
@@ -94,6 +96,7 @@ export function App() {
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState<Status | null>(null);
   const [editingRooms, setEditingRooms] = useState(false);
+  const [layoutId, setLayoutId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(cardFromUrl);
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -115,21 +118,21 @@ export function App() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (isTyping() || e.metaKey || e.ctrlKey || e.altKey || openId) return;
+      if (isTyping() || e.metaKey || e.ctrlKey || e.altKey || openId || layoutId) return;
       if (e.key === "n") { e.preventDefault(); setAdding("idea"); }
       if (e.key === "/") { e.preventDefault(); search.current?.focus(); }
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [openId]);
+  }, [openId, layoutId]);
 
   useEffect(() => onNewVersion(() => setOutdated(true)), []);
   useEffect(() => {
     // Load the new version by itself, but only when there is nothing on screen to lose.
-    if (!outdated || openId || adding || editingRooms || settings || query || filter) return;
+    if (!outdated || openId || adding || editingRooms || layoutId || settings || query || filter) return;
     const timer = setInterval(() => { if (!pending.current && !paused.current && !isTyping()) location.reload(); }, 1500);
     return () => clearInterval(timer);
-  }, [outdated, openId, adding, editingRooms, settings, query, filter]);
+  }, [outdated, openId, adding, editingRooms, layoutId, settings, query, filter]);
 
   const visible = useMemo(() => {
     if (!board) return [];
@@ -150,6 +153,7 @@ export function App() {
     );
   }
 
+  const layoutRoom = board.rooms.find((r) => r.id === layoutId);
   const openCard = board.cards.find((c) => c.id === openId);
   const move = (id: string, status: Status, beforeId: string | null) => {
     if (status === "done" && board.cards.find((c) => c.id === id)?.status !== "done") {
@@ -197,7 +201,7 @@ export function App() {
           })}
           <button className="chip chip-add" data-rooms-button aria-expanded={editingRooms} onClick={() => setEditingRooms(!editingRooms)}>Edit rooms</button>
         </div>
-        <AnimatePresence>{editingRooms && <Rooms board={board} onChange={change} onAdd={addRoom} onClose={closeRooms} />}</AnimatePresence>
+        <AnimatePresence>{editingRooms && <Rooms board={board} onChange={change} onAdd={addRoom} onClose={closeRooms} onLayout={(id) => { setEditingRooms(false); setLayoutId(id); }} />}</AnimatePresence>
         <div className="sort"><span>Sort by</span><Segmented label="Sort by" value={sort} options={SORTS} onChange={setSort} /></div>
       </div>
 
@@ -214,6 +218,7 @@ export function App() {
             onDelete={() => remove(openCard.id)} onAddRoom={addRoom} onClose={() => open(null)} onError={toast} onSettings={() => setSettings(true)} />
         )}
       </AnimatePresence>
+      <AnimatePresence>{layoutRoom && <RoomLayout key={layoutRoom.id} room={layoutRoom} change={change} onClose={() => setLayoutId(null)} />}</AnimatePresence>
       {settings && <Settings onClose={() => setSettings(false)} />}
       {outdated && <div className="outdated" role="status">There's a new version. <button onClick={() => location.reload()}>Reload</button></div>}
       <Toasts items={toasts} />

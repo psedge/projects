@@ -66,6 +66,9 @@ export const api = {
   pull: (id: string, url: string) => send<Planned | { choices: PinChoice[] }>("POST", `/api/cards/${id}/pins`, { url }),
   take: (id: string, pin: PinChoice) => send<Planned>("POST", `/api/cards/${id}/pins`, pin),
   saveSpace: (id: string, space: Space) => send<Planned>("PUT", `/api/cards/${id}/space`, space),
+  /** The project goes back to following its room. */
+  clearSpace: (id: string) => send<Planned>("DELETE", `/api/cards/${id}/space`),
+  saveRoomSpace: (id: string, space: Space) => send<Changed>("PUT", `/api/rooms/${id}/space`, space),
   addRoom: (name: string) => send<Made>("POST", "/api/rooms", { name }),
   patchRoom: (id: string, patch: { name?: string; paint?: string }) => send<Changed>("PATCH", `/api/rooms/${id}`, patch),
   deleteRoom: (id: string) => send<Changed>("DELETE", `/api/rooms/${id}`),

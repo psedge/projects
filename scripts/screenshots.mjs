@@ -96,6 +96,10 @@ try {
     block("Island", "sage", 150, 80, 90, 160, 160),
   ] });
 
+  await call("PUT", "/api/rooms/kitchen/space", { width: 420, depth: 340, height: 240, blocks: [
+    block("Chimney breast", "cream", 130, 40, 240, 145, 0), block("Radiator", "white", 16, 110, 60, 0, 150, 12), block("Boiler", "white", 45, 34, 75, 375, 0, 140),
+  ] });
+
   const browser = await chromium.launch({ channel: process.env.CI ? undefined : "chrome", args: ["--enable-unsafe-swiftshader"] });
   const open = async (options = {}) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5, ...options });
@@ -145,6 +149,11 @@ try {
   await page.waitForTimeout(600);
   await scroll(page);
   await shoot(page, "measurements");
+
+  await page.goto(BASE);
+  await page.getByRole("button", { name: "Edit rooms" }).click();
+  await page.getByRole("button", { name: "Layout for Kitchen" }).click();
+  await shoot(page, "room-layout");
 
   const dark = await open({ colorScheme: "dark" });
   await dark.goto(BASE);

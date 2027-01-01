@@ -90,8 +90,9 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .segmented-on { position: absolute; inset: auto 0 0; height: 1px; background: var(--ink); }
 .tools .segmented-on { bottom: -1px; }
 
-.rooms { position: absolute; top: calc(100% + 8px); left: 0; width: 310px; padding: 14px; border-radius: var(--radius); background: var(--page); box-shadow: var(--shadow-high); }
+.rooms { position: absolute; top: calc(100% + 8px); left: 0; width: min(380px, calc(100vw - 36px)); padding: 14px; border-radius: var(--radius); background: var(--page); box-shadow: var(--shadow-high); }
 .rooms-row { display: flex; align-items: center; gap: 8px; }
+.rooms-row .text-button { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rooms-row textarea { border: 0; background: none; padding: 7px 6px; }
 .swatch-button { width: 20px; height: 20px; flex: none; border-radius: 0; background: var(--paint); transition: background .35s; }
 .rooms-add { display: flex; gap: 8px; margin-top: 10px; }
@@ -145,6 +146,12 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .scrim { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--wall) 72%, transparent); }
 .detail { position: fixed; inset: 0 0 0 auto; z-index: 21; width: min(680px, 100vw); transition: width .5s var(--ease); background: var(--page); box-shadow: var(--shadow-high); outline: 0; overflow-y: auto; overscroll-behavior: contain; }
 .detail[data-wide] { width: min(960px, 100vw); }
+.room-layout { height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--ink); }
+.room-layout::backdrop { background: color-mix(in srgb, var(--wall) 72%, transparent); }
+.room-layout .detail-title { flex-basis: 100%; }
+.layout-note { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--ink-2); font-size: 14px; }
+.layout-note .text-button { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.layout-note .text-button.danger { color: var(--danger); text-decoration-color: currentColor; }
 .detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 22px 30px 0 44px; }
 .detail-key { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
 .detail-key > span { margin-left: 8px; }

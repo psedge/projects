@@ -412,6 +412,23 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       return json({ board, plan });
     }
 
+    case "DELETE cards/:id/space": {
+      const { board } = await readBoard(bucket);
+      cardIn(board, id!);
+      const { doc: plan } = await changePlan(bucket, id!, (p) => { p.space = null; });
+      return json({ board, plan });
+    }
+
+    case "PUT rooms/:id/space": {
+      const space = parseSpace(await body(request));
+      const { doc } = await changeBoard(bucket, (board) => {
+        const room = board.rooms.find((r) => r.id === id);
+        if (!room) throw new HttpError(404, "That room no longer exists.");
+        room.space = space;
+      });
+      return json({ board: doc });
+    }
+
     case "POST rooms": {
       const input = await body(request);
       const { doc, result } = await changeBoard(bucket, (board) => {

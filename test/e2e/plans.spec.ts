@@ -122,6 +122,60 @@ test("dress a room, save the view, and see changes made elsewhere", async ({ pag
   await expect(page.locator(".room-size").first()).toHaveText("222", { timeout: 9000 });
 });
 
+test("a room's layout is where its projects start", async ({ page, browser }) => {
+  const made = await (await page.request.post("/api/rooms", { data: { name: "Snug" } })).json();
+  const card = async (title: string) => (await (await page.request.post("/api/cards", { data: { title, roomId: made.id, points: 3 } })).json()).id as string;
+  const [first, second] = [await card("Snug shelves"), await card("Snug rug")];
+  const room = async () => (await (await page.request.get("/api/board")).json()).rooms.find((r: { id: string }) => r.id === made.id).space;
+  const own = async (id: string) => (await (await page.request.get(`/api/cards/${id}/plan`)).json()).space;
+  const width = (p: Page) => p.locator(".measure").getByLabel("Width, cm").first();
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit rooms" }).click();
+  await page.getByRole("button", { name: "Layout for Snug" }).click();
+  await width(page).fill("350");
+  await page.getByRole("button", { name: "Add something" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Fireplace");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/room-layout.png` });
+  await page.keyboard.press("Escape"); // Closing straight away must still save.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(async () => (await room())?.blocks[0]?.name).toBe("Fireplace");
+  await page.getByRole("button", { name: "Edit rooms" }).click();
+  await expect(page.getByRole("button", { name: "Layout for Snug" })).toHaveText("350 × 300");
+
+  // Looking does not make a copy. Changing something does, and the room stays as it was.
+  await page.goto(`/?card=HOME-${first}`);
+  await page.getByRole("radio", { name: "Measurements" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Fireplace");
+  await expect(page.getByText("This is Snug's layout")).toBeVisible();
+  expect(await own(first)).toBeNull();
+  await width(page).fill("320");
+  await expect(page.getByText("This project has its own layout")).toBeVisible();
+  expect((await own(first)).blocks[0].name).toBe("Fireplace");
+  expect((await room()).width).toBe(350);
+
+  // A project that follows the room sees the room change while it is open.
+  const other = await browser.newPage();
+  await other.goto(`/?card=HOME-${second}`);
+  await other.getByRole("radio", { name: "Measurements" }).click();
+  await expect(width(other)).toHaveValue("350");
+  await page.getByRole("button", { name: "Use for all of Snug" }).click();
+  await page.getByRole("button", { name: "Replace Snug's layout" }).click();
+  await expect(width(other)).toHaveValue("320", { timeout: 9000 });
+  await other.close();
+  await expect.poll(() => own(first)).toBeNull();
+
+  await width(page).fill("280");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/own-layout.png` });
+  await page.getByRole("button", { name: "Go back to Snug's" }).click();
+  await page.getByRole("button", { name: "Discard this project's layout" }).click();
+  await expect(width(page)).toHaveValue("320");
+  await page.waitForTimeout(1000); // The edit that was waiting must not come back.
+  expect(await own(first)).toBeNull();
+});
+
 test("to-do list: add, tick quickly, edit, remove", async ({ page }) => {
   await openNew(page, "Shelf");
   const input = page.getByLabel("New to-do");
