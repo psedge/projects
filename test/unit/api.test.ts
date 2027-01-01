@@ -227,6 +227,21 @@ describe("plans", () => {
     }
   });
 
+  it("rewords posts and comments, and keeps everything else", async () => {
+    const { id } = await add("Hall");
+    const made = await ok<{ thread: Thread }>(call("POST", `/api/cards/${id}/comments`, { body: "Pain it", author: "Sam" }));
+    const path = `/api/cards/${id}/comments/${made.thread.entries[0]!.id}`;
+    await ok(call("PATCH", path, { heart: true, author: "Robin" }));
+    await ok(call("POST", `${path}/replies`, { id: "a", author: "Robin", body: "Yes pleas" }));
+    await ok(call("PATCH", `${path}/replies/a`, { body: "Yes\nplease" }));
+    const { thread } = await ok<{ thread: Thread }>(call("PATCH", path, { body: " Paint it " }));
+    expect(thread.entries).toMatchObject([{ body: "Paint it", author: "Sam", edited: expect.any(String), marks: { heart: ["Robin"] }, replies: [{ author: "Robin", body: "Yes please", edited: expect.any(String) }] }]);
+    for (const bad of ["", 4, "x".repeat(100000)]) expect([400, 413]).toContain((await call("PATCH", path, { body: bad })).status);
+    expect((await call("PATCH", `${path}/replies/a`, { body: "" })).status).toBe(400);
+    expect((await call("PATCH", `${path}/replies/zzz`, { body: "Hi" })).status).toBe(404);
+    expect((await call("PATCH", `${path}zzz`, { body: "Hi" })).status).toBe(404);
+  });
+
   it("keeps reactions and notes saved before they had names", async () => {
     const { id } = await add("Lamp");
     const old = { id: "p", key: "k", width: 1, height: 1, title: "", source: "", reactions: ["star"], note: "Not sure about wood" };

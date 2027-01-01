@@ -2,9 +2,18 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { LIMITS, NOBODY, REACTIONS, type Reaction, type Reply, type Respondable } from "../shared/types";
 import { api } from "./api";
-import { myName, useMyName } from "./me";
+import { canEdit, myName, useMyName } from "./me";
 import { Icon } from "./parts";
 import { fullDate } from "./util";
+
+/** Most hearts first, then most stars, then most thinking. */
+export const byReaction = (a: Respondable, b: Respondable) => {
+  for (const r of REACTIONS) {
+    const more = (b.marks?.[r]?.length ?? 0) - (a.marks?.[r]?.length ?? 0);
+    if (more) return more;
+  }
+  return 0;
+};
 
 /** The same change the server makes, so it can be shown before the answer arrives. */
 function react<T extends Respondable>(item: T, reaction: Reaction, on: boolean, name: string): T {
@@ -21,6 +30,7 @@ export function Responses<T extends Respondable>({ item, label, path, compact, r
   save: (next: (item: T) => T, request: () => Promise<never>) => void;
 }) {
   const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const me = useMyName() || NOBODY;
   const replies = item.replies ?? [];
 
@@ -34,13 +44,33 @@ export function Responses<T extends Respondable>({ item, label, path, compact, r
   const remove = (id: string) =>
     save((x) => ({ ...x, replies: x.replies?.filter((r) => r.id !== id) }), () => api.deleteReply(path, id));
 
+  const reword = () => {
+    const body = editing?.body.trim();
+    const was = replies.find((r) => r.id === editing?.id);
+    setEditing(null);
+    if (!was || !body || body === was.body) return;
+    save((x) => ({ ...x, replies: x.replies?.map((r) => (r.id === was.id ? { ...r, body, edited: new Date().toISOString() } : r)) }), () => api.editReply(path, was.id, body));
+  };
+
   return (
     <div className="responses" data-compact={compact || undefined}>
       <ul>
         <AnimatePresence initial={false}>
           {replies.map((r) => (
             <motion.li key={r.id} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.28 }}>
-              <p title={r.at && fullDate(r.at)}>{r.author !== NOBODY && <strong>{r.author}</strong>} {render(r.body)}</p>
+              {editing?.id === r.id ? (
+                <input className="note" autoFocus value={editing.body} maxLength={LIMITS.reply} aria-label="Edit comment" enterKeyHint="done"
+                  onChange={(e) => setEditing({ id: r.id, body: e.target.value })} onBlur={reword}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); reword(); }
+                    if (e.key === "Escape") { e.stopPropagation(); setEditing(null); }
+                  }} />
+              ) : (
+                <p title={r.at && fullDate(r.at)}>{r.author !== NOBODY && <strong>{r.author}</strong>} {render(r.body)}{r.edited && <span className="edited" title={fullDate(r.edited)}> edited</span>}</p>
+              )}
+              {canEdit(r.author, me) && editing?.id !== r.id && (
+                <button type="button" className="reply-edit" aria-label={`Edit comment: ${r.body}`} onClick={() => setEditing({ id: r.id, body: r.body })}><Icon name="pencil" size={13} /></button>
+              )}
               <button type="button" aria-label={`Delete comment: ${r.body}`} onClick={() => remove(r.id)}><Icon name="close" size={13} /></button>
             </motion.li>
           ))}

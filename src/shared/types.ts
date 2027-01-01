@@ -82,6 +82,8 @@ export interface Reply {
   at: string;
   author: string;
   body: string;
+  /** When it was last reworded. */
+  edited?: string;
 }
 
 /** Anything people can react to and comment on. */
@@ -97,6 +99,8 @@ export interface Comment extends Respondable {
   at: string;
   author: string;
   body: string;
+  /** When it was last reworded. */
+  edited?: string;
   images: Image[];
   links: LinkPreview[];
 }

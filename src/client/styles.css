@@ -196,6 +196,12 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .text-button:hover { color: var(--ink); }
 .text-button.danger { color: var(--danger); text-decoration: underline; text-underline-offset: 3px; }
 .comment-head .text-button { margin-left: auto; }
+.comment-head .text-button + .text-button { margin-left: 5px; }
+.edited { color: var(--ink-2); font-size: 13px; }
+.comment-edit { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; margin-top: 3px; }
+.comment-edit textarea { flex: 1 0 100%; padding: 0 0 6px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; outline: 0; line-height: 1.6; }
+.comment-edit textarea:focus { border-color: var(--ink); }
+.thread-sort { display: flex; justify-content: flex-end; }
 @media (hover: hover) { .quiet { opacity: 0; } .comment:hover .quiet, .quiet:focus-visible { opacity: 1; } }
 .comment-body { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-width: 62ch; }
 .comment a:not(.preview) { color: inherit; text-decoration-color: var(--ink-2); text-decoration-thickness: 1px; text-underline-offset: 4px; }
@@ -256,9 +262,11 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .responses { margin-top: 8px; font-size: 14px; }
 .responses ul { margin: 0; padding: 0; list-style: none; }
 .responses li { position: relative; overflow: clip; }
-.responses li p { padding: 3px 24px 3px 0; line-height: 1.45; overflow-wrap: anywhere; }
+.responses li p { padding: 3px 48px 3px 0; line-height: 1.45; overflow-wrap: anywhere; }
 .responses li strong { margin-right: 3px; font-weight: 500; }
 .responses li button { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 24px; height: 26px; color: var(--ink-2); transition: opacity .25s, color .25s; }
+.responses li .reply-edit { right: 24px; }
+.responses li .note { width: calc(100% - 28px); }
 .responses li button:hover { color: var(--ink); }
 .respond { display: flex; align-items: center; gap: 8px; min-height: 34px; }
 .responses[data-compact] { margin-top: 0; padding-top: 4px; font-size: 13.5px; }

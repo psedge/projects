@@ -173,6 +173,32 @@ async function respond(bucket: R2Bucket, id: string, kind: string, itemId: strin
   return json({ board, thread });
 }
 
+/** Changes the words of a post. Links it still has keep the preview taken when they were posted. */
+async function reword(env: Env, url: URL, id: string, commentId: string, message: string): Promise<Response> {
+  const bucket = env.BUCKET;
+  cardIn((await readBoard(bucket)).board, id);
+  const postIn = (t: Thread): Comment => {
+    const post = t.entries.find((e): e is Comment => e.kind === "comment" && e.id === commentId);
+    if (!post) throw new HttpError(404, "That post is no longer in the thread.");
+    if (!message && !post.images.length) throw new HttpError(400, "Write something, or delete the post.");
+    return post;
+  };
+  const before = postIn(await readThread(bucket, id));
+  const wanted = findUrls(message).slice(0, LIMITS.linksPerComment);
+  const config = { allowPrivate: env.PREVIEW_ALLOW_PRIVATE === "1", ownHost: url.host };
+  const fresh = await Promise.all(wanted.filter((l) => !before.links.some((k) => k.url === l)).map((l) => capturePreview(bucket, id, l, config)));
+  const { doc: thread, result: dropped } = await changeThread(bucket, id, (t) => {
+    const post = postIn(t);
+    const known = [...post.links, ...fresh];
+    const links = wanted.flatMap((l) => known.find((k) => k.url === l) ?? []);
+    if (post.body !== message) Object.assign(post, { body: message, links, edited: new Date().toISOString() });
+    return known.filter((k) => !post.links.includes(k)).flatMap((k) => k.image ?? []);
+  });
+  const board = await syncCard(bucket, id);
+  if (dropped.length) await bucket.delete(dropped);
+  return json({ board, thread });
+}
+
 export async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
   const bucket = env.BUCKET;
   const [, , resource, id, sub, subId, leaf, leafId] = url.pathname.split("/");
@@ -339,6 +365,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     case "PATCH cards/:id/pictures/:sub":
     case "PATCH cards/:id/comments/:sub": {
       const input = await body(request);
+      if (sub === "comments" && "body" in input) return reword(env, url, id!, subId!, text(input.body, "Comment", LIMITS.body));
       const name = authorOf(input);
       return respond(bucket, id!, sub!, subId!, (item) => {
         // Each reaction is switched on its own, so two people reacting at once both count.
@@ -364,6 +391,17 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         if (replies.some((r) => r.id === reply.id)) throw new HttpError(409, "That comment is already there.");
         if (replies.length >= LIMITS.replies) throw new HttpError(409, `That already has ${LIMITS.replies} comments.`);
         item.replies = [...replies, reply];
+      });
+    }
+
+    case "PATCH cards/:id/pictures/:sub/replies/:leaf":
+    case "PATCH cards/:id/comments/:sub/replies/:leaf": {
+      const input = await body(request);
+      const message = text(input.body, "Comment", LIMITS.reply, true).replace(/\s+/g, " ");
+      return respond(bucket, id!, sub!, subId!, (item) => {
+        const reply = item.replies?.find((r) => r.id === leafId);
+        if (!reply) throw new HttpError(404, "That comment is already gone.");
+        if (reply.body !== message) Object.assign(reply, { body: message, edited: new Date().toISOString() });
       });
     }
 

@@ -52,6 +52,7 @@ export const api = {
   upload: (id: string, file: Blob) => send<{ key: string }>("POST", `/api/cards/${id}/media`, file),
   comment: (id: string, comment: { body: string; images: Image[] }) =>
     send<Posted>("POST", `/api/cards/${id}/comments`, { ...comment, author: myName() }),
+  editComment: (id: string, commentId: string, body: string) => send<Posted>("PATCH", `/api/cards/${id}/comments/${commentId}`, { body }),
   deleteComment: (id: string, commentId: string) => send<Posted>("DELETE", `/api/cards/${id}/comments/${commentId}`),
   plan: (id: string) => send<Plan>("GET", `/api/cards/${id}/plan`),
   addPictures: (id: string, section: Section, images: Image[]) => send<Planned>("POST", `/api/cards/${id}/pictures`, { section, images }),
@@ -59,6 +60,7 @@ export const api = {
   /** `path` is a mood board picture ("1/pictures/…") or a thread post ("1/comments/…"). */
   react: <T>(path: string, reaction: Reaction, on: boolean) => send<T>("PATCH", `/api/cards/${path}`, { author: myName(), [reaction]: on }),
   reply: <T>(path: string, reply: Reply) => send<T>("POST", `/api/cards/${path}/replies`, reply),
+  editReply: <T>(path: string, replyId: string, body: string) => send<T>("PATCH", `/api/cards/${path}/replies/${replyId}`, { body }),
   deleteReply: <T>(path: string, replyId: string) => send<T>("DELETE", `/api/cards/${path}/replies/${replyId}`),
   addTodo: (id: string, todo: Todo) => send<Planned>("POST", `/api/cards/${id}/todos`, todo),
   patchTodo: (id: string, todoId: string, patch: Partial<Pick<Todo, "text" | "done">>) => send<Planned>("PATCH", `/api/cards/${id}/todos/${todoId}`, patch),

@@ -24,6 +24,8 @@ The running conversation: notes, photos, links, and a line each time the card mo
 
 Upload photos, or paste a link to a pin or any web page to copy its picture. Paste a public Pinterest board to see its latest pins (about 25) and choose which to keep.
 
+Sort a thread by oldest, newest or reaction, and edit what you wrote.
+
 React to pictures with a heart, a star or a thought bubble, comment on them, then filter or sort by reaction.
 
 ![A mood board](docs/screenshots/mood-board.jpg)
