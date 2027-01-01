@@ -209,7 +209,7 @@ export function App() {
 
       <div className="board-wrap" inert={Boolean(openCard)}>
         <BoardView board={board} visible={visible} sort={sort} openId={openId} adding={adding} setAdding={setAdding} finishedId={finishedId}
-          defaultRoom={filter ?? board.rooms[0]!.id} onOpen={open} onMove={move} onAdd={addCard} onAddRoom={addRoom} onDragging={(on) => { paused.current = on; }} />
+          viewedRoom={filter} onOpen={open} onMove={move} onAdd={addCard} onAddRoom={addRoom} onDragging={(on) => { paused.current = on; }} />
       </div>
 
       <AnimatePresence>

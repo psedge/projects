@@ -38,6 +38,8 @@ Blocks can be drawers, bookshelves, cushions, doors, windows, a ring lamp, a bic
 
 Every change can be undone and redone until the page is reloaded, including changes made on another device. Lock positions to stop things being moved by accident, and turn the labels off for a clear view.
 
+Save a design as a named version at any point, then carry on, or open an earlier version and take it somewhere else. Saved versions never change, and each remembers which one it came from. Opening one first saves any work that has no version yet.
+
 ![A kitchen laid out in 3D](docs/screenshots/measurements.jpg)
 
 Each room can have a layout of its own, under **Edit rooms**: its size, finishes and whatever is always there. Every project in the room starts from it, and follows it until someone changes something in that project. From then on the project keeps its own copy, which can become the room's layout or be dropped to go back to it.
@@ -67,7 +69,7 @@ One Cloudflare Worker serves the page and the API. R2 is the only storage:
 ```
 db/board.json            rooms, their layouts, and cards
 db/threads/<card>.json   one thread per card
-db/plans/<card>.json     mock-ups, mood board, measurements and to-dos
+db/plans/<card>.json     mock-ups, mood board, measurements, their versions and to-dos
 media/<card>/<file>      mock-ups and captured preview pictures
 ```
 

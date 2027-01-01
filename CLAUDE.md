@@ -60,6 +60,7 @@ If you see that error, another session has the browser. Don't kill it. Use the A
 | Resize the room or a thing in it | `fill` the "Width, cm" style boxes. Each thing repeats the same labels, so match by position in the snapshot |
 | Change a finish or shape | `fill` the "Walls", "Floor", "Finish" or "Shape" list with the option's visible name |
 | Set the layout projects start from | On the board, `click` "Edit rooms", then "Layout for …" |
+| Save or open a version of a design | `click` "Versions" at the top right of the 3D view, `fill` "Version name" and press Enter, or `click` "Open …" |
 | Undo, lock or hide labels | `click` "Undo", "Redo", "Lock positions" or "Labels", at the top right of the 3D view. A layout with `locked: true` was locked on purpose: ask before moving things in it, through the page or the API |
 | Look around in 3D | `click` "Front", "Corner" or "Above" |
 | Keep the current 3D view | `click` "Save as mock-up", then `wait_for` "Saved to mock-ups" |
@@ -111,6 +112,14 @@ curl -s $BOARD/api/cards/1/comments/<id>/replies -d '{"author": "Claude", "body"
 ```
 
 To fix your own words, `PATCH` the post (`comments/<id>`) or the comment under it (`…/replies/<id>`) with `{"body": "..."}`. Never reword someone else's.
+
+**Designs have versions.** Before changing a design in Measurements, save it as one, so there is a way back. `space` is the whole layout as you read it:
+
+```sh
+curl -s $BOARD/api/cards/1/plan | jq '{name: "Before the oak shelves", author: "Claude", space}' | curl -s $BOARD/api/cards/1/versions --data-binary @-
+```
+
+To carry on from a version, `PUT` its `space` with `version` set to its id. Don't delete versions you didn't make.
 
 **Rooms have layouts too.** Each room in `/api/board` may have a `space`. A project whose plan has `space: null` follows its room, so read the room's instead. The first `PUT` to the card gives it its own copy, so start from the room's layout. `DELETE /api/cards/1/space` drops that copy. `PUT /api/rooms/<id>/space` changes every project that follows the room, so ask first.
 

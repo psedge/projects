@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useTransform } from "motion/react";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { POINTS, STATUSES, STATUS_LABEL, type Board, type Card, type Room, type Status } from "../shared/types";
 import type { CardInput } from "./api";
@@ -62,12 +62,14 @@ function Lifted({ drag, card, room }: { drag: Drag; card: Card; room: Room }) {
   );
 }
 
-function QuickAdd({ status, rooms, defaultRoom, onAdd, onAddRoom, onClose }: {
-  status: Status; rooms: Room[]; defaultRoom: string;
+function QuickAdd({ status, rooms, viewedRoom, onAdd, onAddRoom, onClose }: {
+  status: Status; rooms: Room[]; /** The room the board is filtered to, if any. */ viewedRoom: string | null;
   onAdd: (card: CardInput) => void; onAddRoom: (name: string) => Promise<string | null>; onClose: () => void;
 }) {
   const [title, setTitle] = useState("");
-  const [roomId, setRoom] = useState(defaultRoom);
+  const [roomId, setRoom] = useState(viewedRoom ?? rooms[0]!.id);
+  // The form can stay open while someone looks through the rooms. Going back to all rooms keeps the choice.
+  useEffect(() => { if (viewedRoom) setRoom(viewedRoom); }, [viewedRoom]);
   const [points, setPoints] = useState<number>(3);
   const input = useRef<HTMLTextAreaElement>(null);
   const submit = () => {
@@ -101,9 +103,9 @@ const Finished = ({ paint }: { paint: string }) => (
     animate={{ scaleX: 1, opacity: [1, 1, 0] }} transition={{ duration: 1.3, ease: [0.3, 0, 0.1, 1] }} />
 );
 
-export function BoardView({ board, visible, sort, openId, adding, setAdding, defaultRoom, finishedId, onOpen, onMove, onAdd, onAddRoom, onDragging }: {
+export function BoardView({ board, visible, sort, openId, adding, setAdding, viewedRoom, finishedId, onOpen, onMove, onAdd, onAddRoom, onDragging }: {
   board: Board; visible: Card[]; sort: Sort; openId: string | null;
-  adding: Status | null; setAdding: (status: Status | null) => void; defaultRoom: string; finishedId: string | null;
+  adding: Status | null; setAdding: (status: Status | null) => void; viewedRoom: string | null; finishedId: string | null;
   onOpen: (id: string) => void; onMove: (id: string, status: Status, beforeId: string | null) => void;
   onAdd: (card: CardInput) => void; onAddRoom: (name: string) => Promise<string | null>; onDragging: (active: boolean) => void;
 }) {
@@ -172,7 +174,7 @@ export function BoardView({ board, visible, sort, openId, adding, setAdding, def
             <motion.div className="column-list" data-column={status} layoutScroll>
               <AnimatePresence initial={false}>
                 {adding === status && (
-                  <QuickAdd key="add" status={status} rooms={board.rooms} defaultRoom={defaultRoom} onAdd={onAdd} onAddRoom={onAddRoom} onClose={() => setAdding(null)} />
+                  <QuickAdd key="add" status={status} rooms={board.rooms} viewedRoom={viewedRoom} onAdd={onAdd} onAddRoom={onAddRoom} onClose={() => setAdding(null)} />
                 )}
               </AnimatePresence>
               <AnimatePresence initial={false} mode="popLayout">

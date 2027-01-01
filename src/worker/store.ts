@@ -5,7 +5,7 @@ import { upgradePlan, type Board, type Plan, type Thread } from "../shared/types
  *
  *   db/board.json          rooms and cards
  *   db/threads/<id>.json   one thread per card
- *   db/plans/<id>.json     mock-ups, mood board, measurements and to-dos
+ *   db/plans/<id>.json     mock-ups, mood board, measurements, their versions and to-dos
  *   media/<card>/<file>    mock-ups and captured preview images
  *
  * R2 is strongly consistent, and conditional writes give compare-and-swap, so
@@ -84,7 +84,7 @@ export async function readThread(bucket: R2Bucket, id: string): Promise<Thread> 
 export const changeThread = <R>(bucket: R2Bucket, id: string, change: (thread: Thread) => R) =>
   mutate<Thread, R>(bucket, threadKey(id), () => ({ entries: [] }), change);
 
-const emptyPlan = (): Plan => ({ mockups: [], mood: [], space: null, todos: [] });
+const emptyPlan = (): Plan => ({ mockups: [], mood: [], space: null, todos: [], versions: [] });
 
 export async function readPlan(bucket: R2Bucket, id: string): Promise<Plan> {
   const object = await bucket.get(planKey(id));

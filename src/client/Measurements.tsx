@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BLOCK_DEFAULTS, FINISHES, LIMITS, PAINTS, SHAPES, setStage, SPACE_DEFAULTS, STAGES, TINTS, upgradeSpace,
-  type Block, type Finish, type Plan, type Room, type Shape, type Space, type Stage, type Surface, type Tint,
+  type Block, type Finish, type Plan, type Room, type Shape, type Space, type Stage, type Surface, type Tint, type Version,
 } from "../shared/types";
 import { api } from "./api";
 import type { Change } from "./Detail";
 import { Icon } from "./parts";
+import { Versions } from "./Versions";
 import type { Room3D } from "./Room3D";
 import { isTyping, useStored } from "./util";
 
@@ -79,6 +80,9 @@ const inside = (space: Space): Space => ({
 /** The same layout gives the same text, whatever order its fields are in. */
 const print = (space: Space) => JSON.stringify(upgradeSpace(space), (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 
+/** The layout alone, for telling whether two designs are the same. */
+const bare = (space: Space) => print({ ...space, locked: false, version: undefined });
+
 interface History { past: Space[]; now: Space; future: Space[] }
 /** Kept until the page is reloaded, so a slip can still be undone after closing the card. */
 const histories = new Map<string, History>();
@@ -108,6 +112,11 @@ export function CardMeasurements({ cardId, room, plan, change, onPlan }: { cardI
         const { key } = await api.upload(cardId, blob);
         return api.addPictures(cardId, "mockups", [{ key, width, height }]);
       }))}
+      versions={{
+        list: plan.versions,
+        add: async (version) => keep(await change(null, () => api.addVersion(cardId, version))),
+        remove: async (versionId) => keep(await change(null, () => api.deleteVersion(cardId, versionId))),
+      }}
       note={({ space, edit, instead }) => (
         <div className="layout-note" role="status">
           {own ? (
@@ -137,7 +146,8 @@ interface Note {
   instead: (run: (latest: Space) => Promise<unknown>) => Promise<void>;
 }
 
-export function Measurements({ id, own, inherited, follow, save: send, snap: keepView, note }: {
+export function Measurements({ id, own, inherited, follow, save: send, snap: keepView, versions, note }: {
+  versions?: { list: Version[]; add: (version: { id: string; name: string; space: Space }) => Promise<unknown>; remove: (id: string) => Promise<unknown> };
   /** What the undo history belongs to. */
   id: string; own: Space | null; /** Goes back to following the room, once there is nothing different left. */ follow?: () => Promise<unknown>; inherited?: Space; save: (space: Space) => Promise<unknown>;
   snap?: (take: Room3D["snapshot"]) => Promise<unknown>; note?: (tools: Note) => React.ReactNode;
@@ -240,6 +250,30 @@ export function Measurements({ id, own, inherited, follow, save: send, snap: kee
     addEventListener("keydown", press);
     return () => removeEventListener("keydown", press);
   }, []);
+  const [choosing, setChoosing] = useState(false);
+  const closeVersions = useCallback(() => setChoosing(false), []);
+  const keepAs = async (name: string) => {
+    const version = crypto.randomUUID();
+    let done = false;
+    await instead(async (now) => {
+      done = Boolean(await versions!.add({ id: version, name, space: now }));
+      if (!done) return null;
+      history.now = { ...history.now, version };
+      latest.current = { ...latest.current, version };
+      setSpace(latest.current);
+      return true;
+    });
+    return done;
+  };
+  const open = async (v: Version) => {
+    const now = bare(latest.current);
+    const mine = now !== bare(inherited ?? START) && !versions!.list.some((x) => bare(x.space) === now);
+    // Anything not saved yet becomes a version of its own, so switching never loses work.
+    if (mine && !(await keepAs(`Before ${v.name}`.slice(0, LIMITS.versionName)))) return;
+    edit(() => ({ ...v.space, version: v.id, locked: latest.current.locked }));
+    setSelected(null);
+  };
+  const shown = choosing && versions ? bare(space) : "";
   const lock = () => {
     history.now = { ...latest.current, locked: !latest.current.locked };
     show(history.now);
@@ -307,9 +341,14 @@ export function Measurements({ id, own, inherited, follow, save: send, snap: kee
         <div className="room-options">
           <button className="icon-button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={undo}><Icon name="undo" /></button>
           <button className="icon-button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={redo}><Icon name="redo" /></button>
+          {versions && <button className="icon-button" data-versions-button aria-label="Versions" title="Versions" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><Icon name="versions" /></button>}
           <button className="icon-button" aria-label="Lock positions" title={space.locked ? "Positions are locked" : "Lock positions"} aria-pressed={Boolean(space.locked)} onClick={lock}><Icon name={space.locked ? "lock" : "unlock"} /></button>
           <button className="icon-button" aria-label="Labels" title={labels === "off" ? "Show labels" : "Hide labels"} aria-pressed={labels !== "off"} onClick={() => setLabels(labels === "off" ? "on" : "off")}><Icon name="label" /></button>
         </div>
+        {choosing && versions && (
+          <Versions versions={versions.list} base={space.version} onSave={keepAs} onOpen={(v) => void open(v)} onDelete={(v) => void versions.remove(v.id)} onClose={closeVersions}
+            current={(versions.list.find((v) => v.id === space.version && bare(v.space) === shown) ?? versions.list.findLast((v) => bare(v.space) === shown))?.id} />
+        )}
         <div className="room-views">
           <button onClick={() => view.current?.look(0, 0.1)}>Front</button>
           <button onClick={() => view.current?.look(0.62, 0.5)}>Corner</button>

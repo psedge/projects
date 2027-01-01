@@ -309,6 +309,25 @@ describe("plans", () => {
     expect((await call("PUT", "/api/rooms/nowhere/space", space)).status).toBe(404);
   });
 
+  it("keeps named versions of a design, and what each came from", async () => {
+    const { id, board } = await add("Kitchen");
+    const path = `/api/cards/${id}/versions`;
+    const space = { width: 400, depth: 300, height: 240, blocks: [] };
+    const first = (await ok<Changed>(call("POST", path, { id: "a", name: "First", author: "Sam", space: { ...space, version: "gone" } }))).plan;
+    expect(first).toMatchObject({ space: { width: 400, version: "a" }, versions: [{ id: "a", name: "First", author: "Sam", space }] });
+    expect(first.versions[0]!.from).toBeUndefined();
+    await ok(call("PUT", `/api/cards/${id}/space`, { ...first.space, width: 500 }));
+    const { plan } = await ok<Changed>(call("POST", path, { name: "Second", space: { ...space, width: 500, version: "a" } }));
+    expect(plan.versions.map((v) => [v.name, v.from, v.space.width])).toEqual([["First", undefined, 400], ["Second", "a", 500]]);
+    expect((await call("POST", path, { id: "a", name: "Again", space })).status).toBe(409);
+    for (const bad of [{ name: "", space }, { name: "No room" }, { name: "x".repeat(61), space }]) expect((await call("POST", path, bad)).status).toBe(400);
+    expect((await call("POST", "/api/cards/999/versions", { name: "Lost", space })).status).toBe(404);
+    const room = (await ok<Changed>(call("PUT", `/api/rooms/${find(board, id).roomId}/space`, plan.space))).board.rooms.find((r) => r.id === find(board, id).roomId);
+    expect(room!.space!.version).toBeUndefined();
+    expect((await ok<Changed>(call("DELETE", `${path}/a`))).plan.versions).toHaveLength(1);
+    expect((await call("DELETE", `${path}/a`)).status).toBe(404);
+  });
+
   it("saves a room, rejects nonsense, and deletes the lot with the card", async () => {
     const { id } = await add("Kitchen");
     const block = { id: "a", name: "Island", paint: "putty", width: 120, depth: 80, height: 90, left: 10, back: 0, up: 0 };

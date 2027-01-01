@@ -1,6 +1,6 @@
 import {
   BLOCK_DEFAULTS, findUrls, FINISHES, LIMITS, NOBODY, PAINTS, POINTS, REACTIONS, SHAPES, SPACE_DEFAULTS, STAGES, STATUSES, TINTS,
-  type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Reply, type Respondable, type Section, type Space, type Status, type Surface, type Thread,
+  type Board, type Card, type Comment, type Image, type Paint, type Picture, type Plan, type Reply, type Respondable, type Section, type Space, type Status, type Surface, type Thread, type Version,
 } from "../shared/types";
 import type { Env } from "./index";
 import { readLimited, storeImage } from "./media";
@@ -105,6 +105,7 @@ function parseSpace(input: Input): Space {
     depth: length(input.depth, "Depth", 1),
     height: length(input.height, "Height", 1),
     locked: oneOf(input.locked ?? false, [true, false], "Lock"),
+    version: text(input.version, "Version", 40) || undefined,
     blocks: input.blocks.map((b: Input) => ({
       id: text(b?.id, "Id", 40, true),
       name: text(b.name, "Name", LIMITS.room),
@@ -453,6 +454,34 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       return json({ board, plan });
     }
 
+    case "POST cards/:id/versions": {
+      const input = await body(request);
+      const { version: from, ...space } = parseSpace((input.space ?? {}) as Input);
+      const version: Version = {
+        id: text(input.id, "Id", 40) || crypto.randomUUID(), name: text(input.name, "Name", LIMITS.versionName, true),
+        at: new Date().toISOString(), author: authorOf(input), space,
+      };
+      const { board } = await readBoard(bucket);
+      cardIn(board, id!);
+      const { doc: plan } = await changePlan(bucket, id!, (p) => {
+        if (p.versions.some((v) => v.id === version.id)) throw new HttpError(409, "That version is already there.");
+        if (p.versions.length >= LIMITS.versions) throw new HttpError(409, `A project can keep up to ${LIMITS.versions} versions. Delete one first.`);
+        p.versions.push(p.versions.some((v) => v.id === from) ? { ...version, from } : version);
+        p.space = { ...space, version: version.id };
+      });
+      return json({ board, plan }, { status: 201 });
+    }
+
+    case "DELETE cards/:id/versions/:sub": {
+      const { board } = await readBoard(bucket);
+      cardIn(board, id!);
+      const { doc: plan } = await changePlan(bucket, id!, (p) => {
+        if (!p.versions.some((v) => v.id === subId)) throw new HttpError(404, "That version is already gone.");
+        p.versions = p.versions.filter((v) => v.id !== subId);
+      });
+      return json({ board, plan });
+    }
+
     case "DELETE cards/:id/space": {
       const { board } = await readBoard(bucket);
       cardIn(board, id!);
@@ -465,7 +494,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       const { doc } = await changeBoard(bucket, (board) => {
         const room = board.rooms.find((r) => r.id === id);
         if (!room) throw new HttpError(404, "That room no longer exists.");
-        room.space = space;
+        room.space = { ...space, version: undefined }; // Versions belong to a project.
       });
       return json({ board: doc });
     }

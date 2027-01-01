@@ -201,6 +201,19 @@ export interface Space {
   blocks: Block[];
   /** Nothing can be moved until it is unlocked. */
   locked?: boolean;
+  /** The saved version this was last saved as or opened from. */
+  version?: string;
+}
+
+/** A design kept under a name. It never changes: carrying on from it changes only the working design. */
+export interface Version {
+  id: string;
+  name: string;
+  at: string;
+  author: string;
+  /** The version it was made from. */
+  from?: string;
+  space: Space;
 }
 
 /** Rooms saved before finishes existed lack the newer fields. */
@@ -233,17 +246,18 @@ export interface Plan {
   /** This project's own layout, or null while it follows its room. */
   space: Space | null;
   todos: Todo[];
+  versions: Version[];
 }
 
 /** Brings a saved plan up to date: to-dos came later, and pictures once had unnamed reactions and a single note. */
-export function upgradePlan(saved: Omit<Plan, "todos"> & { todos?: Todo[] }): Plan {
+export function upgradePlan(saved: Omit<Plan, "todos" | "versions"> & { todos?: Todo[]; versions?: Version[] }): Plan {
   const mood = saved.mood.map((p) => {
     const { reactions, note, ...picture } = p as Picture & { reactions?: Reaction[]; note?: string };
     if (reactions?.length) picture.marks = { ...Object.fromEntries(reactions.map((r) => [r, [NOBODY]])), ...picture.marks };
     if (note) picture.replies = [{ id: "note", at: "", author: NOBODY, body: note }, ...(picture.replies ?? [])];
     return picture;
   });
-  return { ...saved, mood, todos: saved.todos ?? [] };
+  return { ...saved, mood, todos: saved.todos ?? [], versions: saved.versions ?? [] };
 }
 
 /** Sent to every open page after a change. */
@@ -265,6 +279,8 @@ export const LIMITS = {
   pictures: 120,
   reply: 300,
   replies: 60,
+  versions: 30,
+  versionName: 60,
   todos: 100,
   todo: 200,
   blocks: 40,

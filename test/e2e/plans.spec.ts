@@ -261,6 +261,88 @@ test("undo a slip, lock positions, and hide the labels", async ({ page }) => {
   await expect(button("Undo")).toBeDisabled();
 });
 
+test("save versions of a design, and branch from an earlier one", async ({ page }) => {
+  await openNew(page, "Alcove");
+  const id = new URL(page.url()).searchParams.get("card")!.replace("HOME-", "");
+  const plan = async () => (await page.request.get(`/api/cards/${id}/plan`)).json();
+  const width = page.locator(".measure").getByLabel("Width, cm").first();
+  const menu = page.getByRole("dialog", { name: "Versions" });
+  const toggle = page.getByRole("button", { name: "Versions", exact: true });
+  const save = async (name: string) => {
+    await menu.getByLabel("Version name").fill(name);
+    await page.keyboard.press("Enter");
+    await expect(menu.getByRole("button", { name: `Open ${name}`, exact: true })).toBeDisabled(); // On screen now.
+  };
+  await page.getByRole("radio", { name: "Measurements" }).click();
+  await width.fill("300");
+  await toggle.click(); // Straight away, before the edit has been saved.
+  await save("Narrow");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Measurements" })).toBeVisible(); // Only the menu closed.
+  await width.click();
+  await width.fill("500");
+  await toggle.click();
+  await expect(menu).toContainText("Changed since Narrow");
+  await save("Wide");
+
+  // Unsaved work is kept when switching away from it.
+  await width.click(); // Closes the menu.
+  await width.fill("555");
+  await toggle.click();
+  await menu.getByRole("button", { name: "Open Narrow" }).click();
+  await expect(width).toHaveValue("300");
+  await expect(menu.getByRole("button", { name: "Open Before Narrow" })).toBeVisible();
+  await width.click();
+  await width.fill("320");
+  await toggle.click();
+  await save("Narrow with a step");
+  await expect(menu.locator("li").first()).toContainText("from Narrow");
+  await settled(page);
+  await page.screenshot({ path: `${SHOTS}/versions.png` });
+  const { versions, space } = await plan();
+  const named = (name: string) => versions.find((v: { name: string }) => v.name === name);
+  expect(versions.map((v: { name: string; space: { width: number } }) => [v.name, v.space.width])).toEqual([["Narrow", 300], ["Wide", 500], ["Before Narrow", 555], ["Narrow with a step", 320]]);
+  expect(named("Before Narrow").from).toBe(named("Wide").id);
+  expect(named("Narrow with a step").from).toBe(named("Narrow").id);
+  expect(space).toMatchObject({ width: 320, version: named("Narrow with a step").id });
+
+  // Switching is a step that can be undone. Nothing was unsaved, so no extra copy is made.
+  await menu.getByRole("button", { name: "Open Wide" }).click();
+  await expect(width).toHaveValue("500");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(width).toHaveValue("320");
+  await expect.poll(async () => (await plan()).space.width).toBe(320);
+  expect((await plan()).versions).toHaveLength(4);
+
+  await toggle.click();
+  await menu.getByRole("button", { name: "Delete Before Narrow" }).click();
+  await menu.getByRole("button", { name: "Delete Before Narrow for good" }).click();
+  await expect(menu.locator("li")).toHaveCount(3);
+  await page.reload();
+  await page.getByRole("radio", { name: "Measurements" }).click();
+  await toggle.click();
+  await expect(menu.getByRole("button", { name: "Open Narrow with a step" })).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page);
+  expect(await page.locator(".detail").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await menu.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/phone-versions.png` });
+});
+
+test("a new project starts in the room being viewed", async ({ page }) => {
+  await page.goto("/");
+  const filter = page.getByRole("group", { name: "Filter by room" });
+  const chosen = page.locator('.quick-add .room-picker [aria-pressed="true"]');
+  await filter.getByRole("button", { name: "Bedroom" }).click();
+  await page.getByRole("button", { name: "New project" }).click();
+  await expect(chosen).toHaveText("Bedroom");
+  await filter.getByRole("button", { name: "Bathroom" }).click(); // With the form still open.
+  await expect(chosen).toHaveText("Bathroom");
+  await filter.getByRole("button", { name: "All rooms" }).click();
+  await expect(chosen).toHaveText("Bathroom");
+});
+
 test("to-do list: add, tick quickly, edit, remove", async ({ page }) => {
   await openNew(page, "Shelf");
   const input = page.getByLabel("New to-do");
