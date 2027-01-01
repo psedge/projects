@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
-import { POINTS, type Room } from "../shared/types";
+import type { Room } from "../shared/types";
 
 const PATHS = {
   plus: "M12 5v14M5 12h14",
@@ -20,22 +20,11 @@ export const Icon = ({ name, size = 18 }: { name: keyof typeof PATHS; size?: num
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 );
 
-/** Six rising ticks, filled up to the card's effort. */
-export function Effort({ points }: { points: number }) {
-  const level = POINTS.findIndex((p) => p === points);
-  return (
-    <span className="effort" title={`Effort: ${points} ${points === 1 ? "point" : "points"}`}>
-      <svg width="23" height="12" viewBox="0 0 23 12" aria-hidden="true">
-        {POINTS.map((p, i) => (
-          <rect key={p} x={i * 4} y={10 - (i + 1) * 1.6} width="2.6" height={2 + (i + 1) * 1.6} rx="1" opacity={i <= level ? 1 : 0.22} />
-        ))}
-      </svg>
-      <b>{points}</b>
-    </span>
-  );
-}
+export const Effort = ({ points }: { points: number }) => (
+  <span className="effort" title="Effort">{points} {points === 1 ? "pt" : "pts"}</span>
+);
 
-/** A row of options with a highlight that slides between them. */
+/** A row of options with a underline that slides between them. */
 export function Segmented<T extends string | number>({ label, value, options, onChange }: {
   label: string; value: T; options: readonly { value: T; label: ReactNode }[]; onChange: (value: T) => void;
 }) {

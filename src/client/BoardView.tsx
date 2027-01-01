@@ -34,23 +34,23 @@ const CardFace = memo(function CardFace({ card, room }: { card: Card; room: Room
   return (
     <>
       {card.cover && <div className="card-cover"><img src={mediaUrl(card.cover)} alt="" draggable={false} loading="lazy" /></div>}
-      <div className="card-paint" data-paint={room.paint}><span>{room.name}</span><Effort points={card.points} /></div>
       <div className="card-text">
         <h3>{card.title}</h3>
         {card.status === "blocked" && card.blockedReason && <p className="card-reason">{card.blockedReason}</p>}
-        {(card.comments > 0 || showAge) && (
-          <div className="card-foot">
-            {showAge && <span>{age === 1 ? "1 day" : `${age} days`}</span>}
-            {card.comments > 0 && <span className="card-comments" title={`${card.comments} comments`}><Icon name="chat" size={14} />{card.comments}</span>}
-          </div>
-        )}
+        <div className="card-foot" data-paint={room.paint}>
+          <i className="swatch" />
+          <span className="card-room">{room.name}</span>
+          <Effort points={card.points} />
+          {showAge && <span>{age === 1 ? "1 day" : `${age} days`}</span>}
+          {card.comments > 0 && <span className="card-comments" title={`${card.comments} comments`}><Icon name="chat" size={14} />{card.comments}</span>}
+        </div>
       </div>
     </>
   );
 });
 
 function Lifted({ drag, card, room }: { drag: Drag; card: Card; room: Room }) {
-  const scale = useTransform(drag.lift, [0, 1], [1, 1.035]);
+  const scale = useTransform(drag.lift, [0, 1], [1, 1.015]);
   const shadow = useTransform(drag.lift, [0, 1], [0, 1]);
   return createPortal(
     <motion.div className="card lifted" style={{ width: drag.width, x: drag.x, y: drag.y, rotate: drag.tilt, scale }}>
@@ -94,25 +94,15 @@ function QuickAdd({ status, rooms, defaultRoom, onAdd, onAddRoom, onClose }: {
   );
 }
 
-const FLECKS = Array.from({ length: 14 }, (_, i) => {
-  const angle = (i / 14) * Math.PI * 2;
-  const reach = 70 + (i % 4) * 26;
-  return { x: Math.cos(angle) * reach * 1.4, y: Math.sin(angle) * reach, size: 6 + (i % 3) * 4 };
-});
-
-/** A flick of the room's paint when something gets finished. */
-const Splash = ({ paint }: { paint: string }) => (
-  <div className="splash" data-paint={paint} aria-hidden="true">
-    {FLECKS.map((f, i) => (
-      <motion.i key={i} style={{ width: f.size, height: f.size }} initial={{ x: 0, y: 0, scale: 0.4, opacity: 1 }}
-        animate={{ x: f.x, y: f.y, scale: [0.4, 1.2, 0], opacity: [1, 1, 0] }} transition={{ duration: 0.75, ease: [0.15, 0.8, 0.3, 1] }} />
-    ))}
-  </div>
+/** A line in the room's colour, drawn once across a card when it is finished. */
+const Finished = ({ paint }: { paint: string }) => (
+  <motion.i className="finished" data-paint={paint} aria-hidden="true" initial={{ scaleX: 0, opacity: 1 }}
+    animate={{ scaleX: 1, opacity: [1, 1, 0] }} transition={{ duration: 1.3, ease: [0.3, 0, 0.1, 1] }} />
 );
 
-export function BoardView({ board, visible, sort, openId, adding, setAdding, defaultRoom, splashId, onOpen, onMove, onAdd, onAddRoom, onDragging }: {
+export function BoardView({ board, visible, sort, openId, adding, setAdding, defaultRoom, finishedId, onOpen, onMove, onAdd, onAddRoom, onDragging }: {
   board: Board; visible: Card[]; sort: Sort; openId: string | null;
-  adding: Status | null; setAdding: (status: Status | null) => void; defaultRoom: string; splashId: string | null;
+  adding: Status | null; setAdding: (status: Status | null) => void; defaultRoom: string; finishedId: string | null;
   onOpen: (id: string) => void; onMove: (id: string, status: Status, beforeId: string | null) => void;
   onAdd: (card: CardInput) => void; onAddRoom: (name: string) => Promise<string | null>; onDragging: (active: boolean) => void;
 }) {
@@ -190,11 +180,11 @@ export function BoardView({ board, visible, sort, openId, adding, setAdding, def
                 ) : (
                   <motion.article key={item.id} layout="position" className="card" data-card data-id={item.id} data-open={item.id === openId || undefined}
                     tabIndex={0} role="button" aria-label={`${item.title}, ${rooms.get(item.roomId)!.name}, ${item.points} points`}
-                    initial={drag || splashId === item.id ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}
-                    exit={drag ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.94, transition: { duration: 0.16 } }}
+                    initial={drag || finishedId === item.id ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                    exit={drag ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: 6, transition: { duration: 0.16 } }}
                     onPointerDown={(e) => start(e, item.id, { status, index } satisfies Target)}
                     onClick={() => onOpen(item.id)} onKeyDown={(e) => onKey(e, item, index)}>
-                    {splashId === item.id && <Splash paint={rooms.get(item.roomId)!.paint} />}
+                    {finishedId === item.id && <Finished paint={rooms.get(item.roomId)!.paint} />}
                     <CardFace card={item} room={rooms.get(item.roomId)!} />
                   </motion.article>
                 ))}

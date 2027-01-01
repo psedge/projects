@@ -18,8 +18,8 @@
     "deploy": "npm run build && ./scripts/allow-my-ip.sh && terraform -chdir=terraform init -input=false && terraform -chdir=terraform apply"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
     "@fontsource-variable/instrument-sans": "^6.0.1",
+    "@fontsource-variable/newsreader": "^6.0.3",
     "motion": "^15.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -212,9 +212,9 @@ export function Detail({ card, board, change, onPatch, onMove, onDelete, onAddRo
     <>
       <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />
       <motion.div className="detail" role="dialog" aria-modal="true" aria-label={card.title} tabIndex={-1} ref={panel} onKeyDown={trap}
-        initial={{ x: "102%" }} animate={{ x: 0 }} exit={{ x: "102%" }} transition={{ type: "spring", stiffness: 380, damping: 38 }}>
-        <header className="detail-paint" data-paint={room.paint}>
-          <span className="detail-key">HOME-{card.id}</span>
+        initial={{ x: 56, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 56, opacity: 0, transition: { duration: 0.18 } }} transition={{ duration: 0.42, ease: [0.2, 0.8, 0.2, 1] }}>
+        <header className="detail-head" data-paint={room.paint}>
+          <span className="detail-key"><i className="swatch" />{room.name}<span>HOME-{card.id}</span></span>
           <button className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
           <Editable className="detail-title" aria-label="Title" value={card.title} required singleLine maxLength={LIMITS.title} onSave={(title) => onPatch({ title })} />
         </header>

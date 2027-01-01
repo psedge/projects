@@ -92,7 +92,7 @@ export function App() {
   const [adding, setAdding] = useState<Status | null>(null);
   const [editingRooms, setEditingRooms] = useState(false);
   const [openId, setOpenId] = useState<string | null>(cardFromUrl);
-  const [splashId, setSplashId] = useState<string | null>(null);
+  const [finishedId, setFinishedId] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
 
   const open = useCallback((id: string | null) => {
@@ -139,8 +139,8 @@ export function App() {
   const openCard = board.cards.find((c) => c.id === openId);
   const move = (id: string, status: Status, beforeId: string | null) => {
     if (status === "done" && board.cards.find((c) => c.id === id)?.status !== "done") {
-      setSplashId(id);
-      setTimeout(() => setSplashId((s) => (s === id ? null : s)), 900);
+      setFinishedId(id);
+      setTimeout(() => setFinishedId((s) => (s === id ? null : s)), 1400);
     }
     void change(moveLocal(id, status, beforeId), () => api.moveCard(id, status, beforeId));
   };
@@ -189,7 +189,7 @@ export function App() {
       {failed && <p className="offline" role="alert">{failed} Showing the last version loaded.</p>}
 
       <div className="board-wrap" inert={Boolean(openCard)}>
-        <BoardView board={board} visible={visible} sort={sort} openId={openId} adding={adding} setAdding={setAdding} splashId={splashId}
+        <BoardView board={board} visible={visible} sort={sort} openId={openId} adding={adding} setAdding={setAdding} finishedId={finishedId}
           defaultRoom={filter ?? board.rooms[0]!.id} onOpen={open} onMove={move} onAdd={addCard} onAddRoom={addRoom} onDragging={(on) => { paused.current = on; }} />
       </div>
 

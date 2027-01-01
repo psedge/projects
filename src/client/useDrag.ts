@@ -22,7 +22,7 @@ const MOUSE_SLOP = 5;
 const TOUCH_SLOP = 9;
 const LONG_PRESS_MS = 230;
 const EDGE = 56;
-const SETTLE = { type: "spring", stiffness: 560, damping: 40 } as const;
+const SETTLE = { type: "spring", stiffness: 380, damping: 38 } as const;
 
 /**
  * Card dragging. Positions are read with offsetTop, which ignores transforms,
@@ -99,7 +99,7 @@ export function useDrag(onDrop: (id: string, target: Target) => void, onActive: 
       if (!current) return;
       const speed = pointer.x - lastX;
       lastX = pointer.x;
-      const tilt = Math.max(-7, Math.min(7, speed * 0.6));
+      const tilt = Math.max(-1.5, Math.min(1.5, speed * 0.15));
       current.tilt.set(current.tilt.get() + (tilt - current.tilt.get()) * 0.16);
 
       const push = (at: number, low: number, high: number) =>
